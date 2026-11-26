@@ -29,6 +29,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-003 | fixed | 0 | tools | A failed scratch-dir cleanup could replace a subprocess result with an exception |
 | B-004 | fixed | 0 | doctor | Permission-denied test passed even with the permission branch removed |
 | B-005 | fixed | 0 | fixtures | Rebuilding over a built fixture failed on Windows: read-only git objects |
+| B-006 | fixed | 0 | fixtures | The planted-secrets `.env` fixture file was git-ignored and left out of the module commit |
 
 ## Entries
 
@@ -93,3 +94,15 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 - Prevention: delete trees only through `workspace.remove_tree()`.
 
 Also found in this module, not a code bug: the first break-to-prove of the builder's destination guard pointed the test at `docs/`, so disabling the guard would have deleted it. The command was blocked before it ran. The test now uses a sacrificial folder in git-ignored `runs/`.
+
+## B-006: The planted-secrets .env fixture file was git-ignored and left out of the module commit
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 0, module fixtures
+- Found by: pre-commit check (`git diff --staged --name-only` listed `deploy/id_rsa` but not `.env`)
+- Symptom: `git status --ignored` showed `!! tests/fixtures/repos/planted-secrets/.env`; commit `517cec8` lacks it, so a fresh clone cannot build the planted-secrets fixture.
+- Root cause: `.gitignore` ignores every `.env` (local keys); the fixture's `.env` matches.
+- Fix: `.gitignore` exception `!tests/fixtures/repos/**/.env` (the file holds a placeholder only); the git.md list matches.
+- Why this fix: the narrowest exception; real `.env` files anywhere else stay ignored.
+- Regression test: `tests/contract/test_fixtures.py::test_no_fixture_file_is_git_ignored` (fails without the exception).
+- Prevention: the test runs `git check-ignore --no-index` on every fixture file.

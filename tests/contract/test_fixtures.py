@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from guardian.core import workspace
+from guardian.core import proc, workspace
 from tests.fixtures import build
 
 EXPECTED = workspace.ROOT / "tests" / "expected"
@@ -191,3 +191,10 @@ def test_rebuild_over_an_existing_fixture(tmp_path: Path) -> None:
     first = build.build("npm-app", dest)
     again = build.build("npm-app", dest)
     assert build._git(again, "rev-parse", "HEAD") == build._git(first, "rev-parse", "HEAD")
+
+
+def test_no_fixture_file_is_git_ignored() -> None:
+    """Every fixture file is committable; an ignore rule such as .env must not drop one (B-006)."""
+    files = [str(p.relative_to(workspace.ROOT)) for p in build.REPOS.rglob("*") if p.is_file()]
+    res = proc.run(["git", "-C", str(workspace.ROOT), "check-ignore", "--no-index", *files], timeout_s=60)
+    assert res.stdout.decode().split() == []

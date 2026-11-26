@@ -3,6 +3,8 @@ notes/
 CLAUDE.md
 .claude/
 .env
+# Fixture .env files hold placeholders only and are part of the test data
+!tests/fixtures/repos/**/.env
 *.pdf
 
 # Run output, caches, downloaded tool binaries
