@@ -11,9 +11,9 @@ from pathlib import Path
 
 from guardian.core import workspace
 
-# Variables a child needs to start at all; nothing else is inherited (no tokens, no SYFT_*/GRYPE_*).
+# Only what a child needs to start; no tokens, no SYFT_*/GRYPE_* (design rule 9).
 _KEEP = ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "LANG", "LC_ALL")
-# Every home and config location a tool might read, pointed at the empty scratch dir.
+# Home and config locations, all pointed at the empty scratch dir.
 _HOME_VARS = (
     "HOME",
     "USERPROFILE",

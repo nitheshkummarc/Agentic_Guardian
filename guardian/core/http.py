@@ -85,7 +85,7 @@ def _open(
                         nxt = current.join(resp.headers["location"])
                         if nxt.scheme != "https":
                             raise HttpError(f"only https is allowed: redirect to {nxt}")
-                        # D55: a cross-host hop is followed only when the caller's map names that exact pair.
+                        # D55: cross-host hop only if the map names this exact pair.
                         if nxt.host != current.host and redirects.get(current.host) != nxt.host:
                             raise HttpError(f"cross-host redirect refused: {current.host} -> {nxt.host}")
                         current = nxt

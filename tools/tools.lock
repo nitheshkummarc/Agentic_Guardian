@@ -1,7 +1,5 @@
-# Pinned scanner binaries and sandbox images. Binaries: exact version and SHA-256 of each
-# release asset, from the project's official checksum file; scripts/setup_tools.py installs them
-# into tools/bin/. Images: digest per platform; guardian doctor pulls them.
-# Platform keys are <os>-<arch> as returned by guardian.core.binaries.platform_key().
+# Pinned scanners (SHA-256 from each release's checksum file) and sandbox images (digest).
+# Platform keys: <os>-<arch>, see binaries.platform_key().
 
 [tools.syft]
 version = "1.57.2"
@@ -47,8 +45,7 @@ linux-amd64 = { url = "https://github.com/gitleaks/gitleaks/releases/download/v8
 darwin-arm64 = { url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz", sha256 = "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5" }
 darwin-amd64 = { url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_x64.tar.gz", sha256 = "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709" }
 
-# Sandbox images (D56), pinned by the linux/amd64 manifest digest from Docker Hub (checked 2026-11-27).
-# index_digest is the multi-platform index the tag pointed to at that time, kept for reference.
+# Sandbox images (D56): linux/amd64 manifest digest, Docker Hub, 2026-11-27. index_digest: reference only.
 
 [images.npm]
 ref = "docker.io/library/node:22-bookworm-slim"

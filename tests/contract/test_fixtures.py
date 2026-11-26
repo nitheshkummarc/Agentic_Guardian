@@ -22,7 +22,7 @@ DESIGN_FIXTURES = {
     "planted-secrets",
     "hostile-config",
 }
-# Shapes of the fake secrets; any match in committed files means a literal secret was committed.
+# Fake-secret shapes; a match in a committed file is a leaked literal.
 SECRET_SHAPES = re.compile(
     r"AKIA[A-Z2-7]{16}|ghp_[A-Za-z0-9]{36}|xoxb-\d{10,13}-|npm_[A-Za-z0-9]{36}"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
@@ -110,7 +110,7 @@ def test_hosts_in_fixtures_use_invalid_domain() -> None:
     xmlns = re.compile(r"xmlns(?::\w+)?=\"[^\"]*\"")
     for path in build.REPOS.rglob("*"):
         if path.is_file() and path.name != "package-lock.json":
-            # XML namespace URIs are identifiers, never fetched.
+            # xmlns URIs are never fetched.
             for host in url.findall(xmlns.sub("", path.read_text(encoding="utf-8"))):
                 assert host.endswith(".invalid"), f"{path.name}: {host}"
 
@@ -172,7 +172,7 @@ def test_hostile_config_plants_every_tool_config(built: dict[str, Path]) -> None
 
 def test_build_refuses_a_destination_outside_the_cache() -> None:
     """build() deletes dest, so a folder outside .cache/ is refused before anything is touched."""
-    # A sacrificial folder in git-ignored runs/, so a broken guard can delete nothing that matters.
+    # Sacrificial folder: a broken guard deletes only this.
     outside = workspace.ROOT / "runs" / "fixture-guard-probe"
     outside.mkdir(parents=True, exist_ok=True)
     marker = outside / "marker.txt"

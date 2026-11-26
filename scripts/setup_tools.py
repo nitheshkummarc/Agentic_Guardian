@@ -11,7 +11,7 @@ from pathlib import Path
 
 from guardian.core import binaries, http, workspace
 
-# GitHub serves release assets through one redirect to its asset host (D55).
+# Release assets redirect once to GitHub's asset host (D55).
 ALLOWED_HOSTS = {"github.com"}
 REDIRECTS = {"github.com": "release-assets.githubusercontent.com"}
 MAX_BYTES = 200_000_000
