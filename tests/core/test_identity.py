@@ -1,0 +1,50 @@
+"""Tests for core/identity.py: purl parsing and the generic name and version rules."""
+
+import pytest
+
+from guardian.core import identity
+
+
+@pytest.mark.parametrize(
+    ("purl", "parts"),
+    [
+        ("pkg:npm/lodash@4.17.4", ("npm", None, "lodash", "4.17.4")),
+        ("pkg:npm/%40babel/core@7.0.0", ("npm", "@babel", "core", "7.0.0")),
+        ("pkg:pypi/requests@2.19.1", ("pypi", None, "requests", "2.19.1")),
+        ("pkg:golang/golang.org/x/text@v0.3.0", ("golang", "golang.org/x", "text", "v0.3.0")),
+        (
+            "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+            ("maven", "org.apache.logging.log4j", "log4j-core", "2.14.1"),
+        ),
+        ("pkg:github/actions/checkout@v4", ("github", "actions", "checkout", "v4")),
+        ("pkg:npm/goof@1.0.1?package-id=abc#sub", ("npm", None, "goof", "1.0.1")),
+        ("pkg:generic/thing", ("generic", None, "thing", None)),
+    ],
+)
+def test_parse_purl(purl: str, parts: tuple[str, str | None, str, str | None]) -> None:
+    """A purl splits into type, namespace, name and version; qualifiers and subpath are dropped."""
+    p = identity.parse_purl(purl)
+    assert (p.type, p.namespace, p.name, p.version) == parts
+
+
+def test_canonical_drops_qualifiers() -> None:
+    """canonical() is the purl without qualifiers or subpath, used as the component key."""
+    assert identity.canonical("pkg:npm/goof@1.0.1?package-id=abc") == "pkg:npm/goof@1.0.1"
+
+
+@pytest.mark.parametrize("bad", ["npm/lodash@1", "pkx:npm/lodash@1", "pkg:", "pkg:npm", "pkg:npm/", ""])
+def test_bad_purl_is_refused(bad: str) -> None:
+    """Strings that are not purls raise ValueError."""
+    with pytest.raises(ValueError):
+        identity.parse_purl(bad)
+
+
+def test_generic_version_key_orders_numeric_parts() -> None:
+    """The generic version order compares numeric parts as numbers (heuristic, DESIGN.md section 6)."""
+    versions = ["1.10.0", "1.2.0", "1.9.9", "v0.3.0", "2.0"]
+    assert sorted(versions, key=identity.generic_version_key) == ["v0.3.0", "1.2.0", "1.9.9", "1.10.0", "2.0"]
+
+
+def test_generic_name_is_lowercase() -> None:
+    """The generic name rule lowercases."""
+    assert identity.generic_norm_name("Flask") == "flask"

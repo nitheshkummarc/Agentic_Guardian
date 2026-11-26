@@ -1,0 +1,137 @@
+# Supply Guardian defaults (DESIGN.md section 10). A user file passed with --config overrides keys.
+
+[plugins]
+enabled = ["*"]
+disabled = []
+
+[plugin_settings.npm]
+typosquat_distance = 2
+private_registries = []            # opt-in, e.g. ["https://npm.example.com/"]
+
+[plugin_settings.python]
+private_registries = []
+
+[sources]
+allow = ["github.com"]
+max_mb = 300
+
+[registries]
+npm = "https://registry.npmjs.org/"
+pypi = "https://pypi.org/"
+
+[http]
+allowed_hosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "api.deps.dev",
+                 "api.first.org", "www.cisa.gov", "osv-vulnerabilities.storage.googleapis.com",
+                 "api.groq.com", "generativelanguage.googleapis.com", "api.deepseek.com"]   # model hosts used only when agents run
+max_bytes = 50_000_000
+timeout_s = 30
+
+[context]
+internet_facing = true
+
+[score.bands]
+critical = 85
+high = 65
+medium = 40
+low = 15
+
+[score.kinds.vuln.weights]
+severity = 30
+exploitability = 25
+reachability = 20
+exposure = 15
+fix_availability = 10
+
+[score.kinds.vuln.priors]
+severity = 0.6
+exploitability = 0.4
+reachability = 0.5
+exposure = 0.6
+fix_availability = 0.6
+
+[score.kinds.vuln.overrides]
+kev_reachable_floor = 85
+kev_unknown_floor = 65
+not_imported_cap = 64
+
+[score.kinds.secret.weights]
+severity = 40
+exploitability = 20
+exposure = 30
+fix_availability = 10
+
+[score.kinds.secret.exposure]
+head = 1.0
+history_only = 0.6
+test_or_docs = 0.2
+
+[score.kinds.signal.weights]
+severity = 35
+exploitability = 25
+reachability = 15
+exposure = 15
+fix_availability = 10
+
+[score.kinds.signal.exploitability]
+attack_pattern = 0.6
+hygiene = 0.3
+
+[score.kinds.signal.reachability]
+ci_or_dockerfile = 1.0
+package_prod = 0.8
+package_dev = 0.3
+
+[score.kinds.signal.exposure]
+ci = 1.0
+container = 0.6
+
+[score.kinds.signal.priors]
+severity = 0.5
+exploitability = 0.4
+reachability = 0.5
+exposure = 0.6
+fix_availability = 0.6
+
+[intel]
+kev = true
+epss = true
+cache_days = 1
+
+[scanners]
+db_cache = ".cache/db"
+db_max_age_days = 1
+
+[leaks]
+enabled = true
+scan_history = true
+max_history_commits = 5000
+max_target_megabytes = 10
+
+[agents]
+triage_top_n = 5
+inspect_max = 5
+challenge_min_score = 65
+challenge_max = 5
+budget_s = 180
+call_timeout_s = 30
+max_turns = 8              # model requests within one agent call
+max_tool_calls = 12        # tool invocations across all turns of one agent call
+max_input_tokens = 20000
+max_output_tokens = 1500
+temperature = 0
+parallel = 4
+replay_cache = true
+provider = "groq"                         # groq | gemini | deepseek; key from .env: GROQ_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY
+model = "llama-3.3-70b-versatile"         # pinned; recorded in every agent call
+
+[sandbox]
+memory = "2g"
+cpus = 2
+pids = 512
+timeout_s = 600
+scripts = false
+
+[pr]
+enabled = false
+remote = "fork"
+draft = true

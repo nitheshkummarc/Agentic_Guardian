@@ -1,13 +1,18 @@
-"""Workspace paths: the project root and the .cache/ folders every module writes under (D54)."""
+"""Workspace paths (D54) and the run folder runs/<id>/ with atomic step files and write-once raw output."""
 
 import os
+import secrets
 import shutil
 import stat
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parents[2]
+M = TypeVar("M", bound=BaseModel)
 
 
 def cache_dir(*parts: str) -> Path:
@@ -27,3 +32,65 @@ def remove_tree(path: Path) -> None:
 
     if path.exists():
         shutil.rmtree(path, onerror=make_writable)
+
+
+RUNS = ROOT / "runs"
+
+
+class Run:
+    """One run folder runs/<id>/: step results in steps/, raw tool output in raw/ (written once)."""
+
+    def __init__(self, run_id: str, root: Path) -> None:
+        """Bind to an existing run folder."""
+        self.id = run_id
+        self.root = root
+
+    def write_step(self, name: str, result: BaseModel) -> Path:
+        """Write steps/<name>.json atomically (temp file, then rename)."""
+        path = self.root / "steps" / f"{name}.json"
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        return path
+
+    def read_step(self, name: str, model: type[M]) -> M:
+        """Read steps/<name>.json through model; a file that does not match raises ValueError."""
+        return model.model_validate_json((self.root / "steps" / f"{name}.json").read_text(encoding="utf-8"))
+
+    def write_raw(self, name: str, data: bytes) -> Path:
+        """Write raw/<name> once; an existing file is never replaced (FileExistsError)."""
+        path = self.raw_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as fh:
+            fh.write(data)
+        return path
+
+    def raw_path(self, name: str) -> Path:
+        """Return raw/<name>, refusing names that leave raw/."""
+        raw = (self.root / "raw").resolve()
+        path = (raw / name).resolve()
+        if not path.is_relative_to(raw) or path == raw:
+            raise ValueError(f"raw name leaves raw/: {name}")
+        return path
+
+
+def new_run(runs_dir: Path = RUNS) -> Run:
+    """Create runs/<YYYYMMDDTHHMMSSZ-xxxx>/ with steps/ and raw/ and return it."""
+    while True:
+        run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(2)}"
+        root = runs_dir / run_id
+        try:
+            root.mkdir(parents=True)
+        except FileExistsError:
+            continue
+        (root / "steps").mkdir()
+        (root / "raw").mkdir()
+        return Run(run_id, root)
+
+
+def open_run(runs_dir: Path, run_id: str) -> Run:
+    """Return the existing run run_id; FileNotFoundError if absent."""
+    root = runs_dir / run_id
+    if not (root / "steps").is_dir():
+        raise FileNotFoundError(f"no run {run_id} in {runs_dir}")
+    return Run(run_id, root)

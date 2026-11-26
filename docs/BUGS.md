@@ -36,6 +36,8 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-010 | fixed | 0 | tool probe | Advisory test passed with a wrong advisory id because it accepted any CVE alias match |
 | B-011 | fixed | 0 | tool probe | Probe saved a made-up `{}` as OSV-Scanner output when the tool wrote nothing |
 | B-012 | fixed | 0 | tool probe | A local path leaked into `probe.json`: OSV-Scanner prints paths without the drive letter |
+| B-013 | fixed | 1 | core foundation | Symlink protection applied only to the clone, not to the later checkout of a ref |
+| B-014 | fixed | 1 | core foundation | Two tests could not fail: the symlink test on Windows and the bad-purl test |
 
 ## Entries
 
@@ -184,3 +186,27 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: matching the path tail covers any prefix a tool adds or strips.
 - Regression test: `test_no_secret_or_local_path_in_recorded_output` (failed on the old `probe.json`, passes after the rerun).
 - Prevention: leakage checks search for distinctive path parts, not one exact path string. A W605 invalid escape introduced while fixing this was caught by ruff and compile-with-warnings.
+
+## B-013: Symlink protection applied only to the clone, not to the later checkout of a ref
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 1, module core foundation
+- Found by: test review before break-to-prove (the symlink test passed on Windows whether or not the flag was set)
+- Symptom: `guardian/core/gitops.py` ran `git -c core.symlinks=false clone ...`, then `git checkout --detach <ref>` without the setting. On Linux and macOS (git default `core.symlinks=true`) a symlink in the analysed repo at that ref would be checked out as a real link that a scanner could follow out of the snapshot.
+- Root cause: `git -c key=value <cmd>` sets the value for that one command only; it is not written to the new repo.
+- Fix: `git clone -c core.symlinks=false -c core.autocrlf=false` (clone's own option) writes both into the snapshot's config, so every later git command in that repo keeps them.
+- Why this fix: one place sets it for the snapshot's life; no per-command flag to forget.
+- Regression test: `tests/core/test_gitops.py::test_repo_symlink_becomes_a_plain_file` asserts `core.symlinks=false` in the snapshot's local config (fails with the old placement on every OS).
+- Prevention: settings that protect a repo for its lifetime go into its config at clone time, and tests check the config, not a platform default.
+
+## B-014: Two tests could not fail: the symlink test on Windows and the bad-purl test
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 1, module core foundation
+- Found by: break-to-prove
+- Symptom: (1) with `core.symlinks=false` moved back before `clone`, `test_repo_symlink_becomes_a_plain_file` still passed; (2) with the `pkg:` prefix check removed from `identity.parse_purl()`, `test_bad_purl_is_refused` still passed.
+- Root cause: (1) Git for Windows writes `core.symlinks=false` into every new repo itself, so the behaviour and config checks pass on Windows whatever our code does; (2) every bad input in the test also failed a later check, so the prefix check was never the one that fired.
+- Fix: (1) `test_clone_keeps_symlinks_off_in_the_snapshot` checks the git command our code builds (the setting comes after `clone`), independent of the OS; (2) a `pkx:` case only the prefix check rejects.
+- Why this fix: a test must target the line it protects, not a platform default or another guard.
+- Regression test: both tests now fail under their mutations (verification record).
+- Prevention: when a guard has a backstop, add an input only that guard catches.

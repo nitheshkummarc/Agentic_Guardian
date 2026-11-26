@@ -6,13 +6,139 @@ Status: `planned` or `done`.
 
 ## guardian/core/workspace.py
 
-Workspace paths: the project root and the `.cache/` folders every module writes under (D54).
+Workspace paths (D54) and the run folder runs/<id>/ with atomic step files and write-once raw output.
 
 | Name | Purpose | Status |
 |---|---|---|
 | `ROOT` | The workspace root (`supply-guardian/`) | done |
 | `cache_dir(*parts) -> Path` | Return ROOT/.cache/<parts>, creating it if missing | done |
 | `remove_tree(path)` | Delete path and everything under it, including read-only files such as git objects; missing is fine | done |
+| `RUNS` | The run folders root, `runs/` | done |
+| `Run` | One run folder runs/<id>/: step results in steps/, raw tool output in raw/ (written once). | done |
+| `Run.write_step(name, result) -> Path` | Write steps/<name>.json atomically (temp file, then rename). | done |
+| `Run.read_step(name, model) -> M` | Read steps/<name>.json through model; a file that does not match raises ValueError. | done |
+| `Run.write_raw(name, data) -> Path` | Write raw/<name> once; an existing file is never replaced (FileExistsError). | done |
+| `Run.raw_path(name) -> Path` | Return raw/<name>, refusing names that leave raw/. | done |
+| `new_run(runs_dir) -> Run` | Create runs/<YYYYMMDDTHHMMSSZ-xxxx>/ with steps/ and raw/ and return it. | done |
+| `open_run(runs_dir, run_id) -> Run` | Return the existing run run_id; FileNotFoundError if absent. | done |
+
+## guardian/core/models.py
+
+Data shapes shared across steps (pydantic); step files are validated against these at write and read.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Model` | Base for every shape: unknown fields are refused. | done |
+| `Consent` | Who agreed to analyse which target, and when (recorded before any fetch). | done |
+| `PluginError` | A plugin that failed to load or a hook that raised; the run continues without it. | done |
+| `Snapshot` | The analysed copy of the target: commit (None for a plain folder) and how much history it has. | done |
+
+## guardian/core/config.py
+
+Load config/guardian.toml and merge a user file over it, refusing unknown keys and wrong types.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ConfigError` | A user config key that does not exist in the defaults, or has another type. | done |
+| `load(user) -> dict[str, Any]` | Return the defaults, with the user file's values merged in when given. | done |
+| `_merge(base, over, prefix) -> None` | Copy over into base key by key, checking each key exists with the same type. | done |
+| `_same_type(default, value) -> bool` | Return whether value may replace default: same type, ints allowed for floats, bools never for ints. | done |
+
+## guardian/core/identity.py
+
+Package URLs (purl) and the generic name and version rules plugins can override.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Purl` | A parsed purl: type, namespace (None if absent), name and version (None if absent). | done |
+| `parse_purl(purl) -> Purl` | Parse pkg:type/namespace/name@version; qualifiers and subpath are dropped. | done |
+| `canonical(purl) -> str` | Return the purl without qualifiers or subpath: the component key. | done |
+| `generic_norm_name(name) -> str` | Lowercase a package name (generic default, DESIGN.md section 6). | done |
+| `generic_version_key(version) -> tuple[tuple[int, int \| str], ...]` | Order versions by numeric parts, text parts after numbers (heuristic default). | done |
+
+## guardian/core/evidence.py
+
+Evidence store: append-only evidence.jsonl, one record per fact, ids E0001, E0002, ...
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Store` | Append-only evidence records of one run. | done |
+| `Store.__init__(path) -> None` | Open path, counting the records already in it. | done |
+| `Store.add(kind, ref, data) -> str` | Append one record and return its new E-id. | done |
+| `Store.get(eid) -> dict[str, Any]` | Return the record with eid; KeyError if it does not exist. | done |
+
+## guardian/core/audit.py
+
+Hash-chained audit.jsonl (D35): each record holds the hash of the one before it.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `_digest(prev, at, event) -> str` | Return the SHA-256 that binds a record to its predecessor. | done |
+| `append(path, event) -> str` | Append event to the chain and return its hash. | done |
+| `verify(path) -> int \| None` | Return the 1-based line of the first broken record, or None when the chain is intact. | done |
+
+## guardian/core/safety.py
+
+Input safety: git URL allow-list, safe unzip with size and count caps, consent record.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `SafetyError` | Input refused by a safety rule. | done |
+| `check_git_url(url, allowed_hosts) -> str` | Return url if it is https://<allowed host>/<owner>/<repo>; raise SafetyError otherwise. | done |
+| `safe_unzip(archive, dest, max_bytes, max_files) -> None` | Extract archive under dest; refuse escaping names, links, too many files or too many bytes. | done |
+| `consent(by, target) -> Consent` | Record that a named person agreed to analyse target; a blank name is refused. | done |
+
+## guardian/core/base.py
+
+PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `PackageType` | Base for every ecosystem plugin; each hook here is the fallback a plugin may override. | done |
+| `PackageType.kind_of(rel_path) -> FileKind \| None` | Return manifest or lockfile when the file name matches a declared pattern, else None. | done |
+| `PackageType.inventory(ctx, components) -> list[Any]` | Refine Syft's components of this plugin's purl types; generic: unchanged. | done |
+| `PackageType.norm_name(name) -> str` | Normalise a package name; generic: lowercase. | done |
+| `PackageType.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Sort key for versions; generic: numeric parts (heuristic). | done |
+
+## guardian/core/plugins.py
+
+Discover plugins in guardian/packages/*, check their contract, route files to them, record load errors.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `RouteConflict` | Two plugins with the same priority claim one file. | done |
+| `Registry` | Loaded plugins by name and the plugins that failed to load. | done |
+| `Registry.route(rel_path) -> tuple[str, FileKind] \| None` | Return (plugin, kind) for the highest-priority claim on rel_path, None if unclaimed. | done |
+| `_contract_error(name, plugin) -> str \| None` | Return why plugin breaks the contract (DESIGN.md section 6), or None. | done |
+| `discover(root, enabled, disabled) -> Registry` | Load each enabled plugin folder under root; a failure is recorded, never raised (rule 5). | done |
+
+## guardian/core/pipeline.py
+
+Per-plugin isolation: safe() runs a plugin hook and turns any failure into a recorded PluginError.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `safe(plugin, hook, fn, *args, default) -> tuple[T, PluginError \| None]` | Return (fn(*args), None), or (default, PluginError) if fn raises (design rule 5). | done |
+
+## guardian/core/context.py
+
+Ctx: what every plugin hook receives (run folder, config, evidence store, the snapshot path).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Ctx` | Read-mostly context for one run; plugins write only through run and evidence. | done |
+
+## guardian/core/gitops.py
+
+Snapshot clones of the target (history optional) and no-checkout scan clones (D41).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `GitError` | A git command failed or was given an unsafe argument. | done |
+| `_git(*args, cwd_repo) -> str` | Run git through core/proc.py (optionally -C cwd_repo) and return stdout; raise GitError on failure. | done |
+| `snapshot(source, dest, ref, full_history) -> Snapshot` | Copy source (https URL, git folder or plain folder) to dest at ref; return commit and history depth. | done |
+| `_copy_folder(src, dest) -> Snapshot` | Copy a plain folder without following or copying symlinks; record what was skipped. | done |
+| `scan_clone(snapshot_dir, dest) -> Path` | Make a no-checkout clone sharing snapshot_dir's objects: no working files, same HEAD. | done |
 
 ## guardian/core/proc.py
 
@@ -104,6 +230,10 @@ Docker checks for guardian doctor: CLI present, daemon reachable, user permitted
 | `find_docker() -> Path \| None` | Return the docker CLI on PATH, or None | done |
 | `_docker_env() -> dict` | Pass DOCKER_HOST through when set, since the clean env otherwise drops how to reach the daemon | done |
 | `docker_checks(images, docker, run) -> list[Check]` | Check the docker CLI, the daemon and each pinned image pull, stopping at the first blocking failure | done |
+
+## guardian/packages/__init__.py
+
+Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
