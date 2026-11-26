@@ -1,0 +1,3 @@
+FROM python:3.11-slim
+ENV SLACK_BOT_TOKEN=@@SLACK_TOKEN@@
+COPY . /app

@@ -1,0 +1,9 @@
+name: ci
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: example-org/deploy-action@v1
+      - run: curl -fsSL https://get.example.invalid/tool.sh | bash

@@ -1,0 +1,132 @@
+# Known answers for the npm-app fixture: an npm project with a lockfile, a transitive edge and a dev dependency.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "npm-app"
+checked = "2026-11-27"
+
+[[manifests]]
+path = "package.json"
+kind = "manifest"
+source = "tests/fixtures/repos/npm-app/package.json"
+
+[[manifests]]
+path = "package-lock.json"
+kind = "lockfile"
+source = "tests/fixtures/repos/npm-app/package-lock.json"
+
+[[components]]
+purl = "pkg:npm/debug@2.6.8"
+direct = true
+dev = false
+lock_line = 19
+source = "npm-app/package-lock.json line 19 (packages[node_modules/debug]); package.json dependencies"
+
+[[components]]
+purl = "pkg:npm/is-number@7.0.0"
+direct = true
+dev = true
+lock_line = 27
+source = "npm-app/package-lock.json line 27 (packages[node_modules/is-number]); package.json devDependencies"
+
+[[components]]
+purl = "pkg:npm/lodash@4.17.4"
+direct = true
+dev = false
+lock_line = 33
+source = "npm-app/package-lock.json line 33 (packages[node_modules/lodash]); package.json dependencies"
+
+[[components]]
+purl = "pkg:npm/minimist@1.2.0"
+direct = true
+dev = false
+lock_line = 38
+source = "npm-app/package-lock.json line 38 (packages[node_modules/minimist]); package.json dependencies"
+
+[[components]]
+purl = "pkg:npm/ms@2.0.0"
+direct = false
+dev = false
+lock_line = 43
+source = "npm-app/package-lock.json line 43 (packages[node_modules/ms]); transitive only"
+
+[[edges]]
+from = "pkg:npm/debug@2.6.8"
+to = "pkg:npm/ms@2.0.0"
+source = "npm-app/package-lock.json packages[node_modules/debug].dependencies"
+
+[[vulns]]
+purl = "pkg:npm/debug@2.6.8"
+id = "GHSA-9vvw-cc9w-f27h"
+aliases = ["CVE-2017-20165"]
+source = "https://osv.dev/vulnerability/GHSA-9vvw-cc9w-f27h (OSV API query for debug 2.6.8, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/debug@2.6.8"
+id = "GHSA-gxpj-cx7g-858c"
+aliases = ["CVE-2017-16137"]
+source = "https://osv.dev/vulnerability/GHSA-gxpj-cx7g-858c (OSV API query for debug 2.6.8, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-29mw-wpgm-hmr9"
+aliases = ["CVE-2020-28500"]
+source = "https://osv.dev/vulnerability/GHSA-29mw-wpgm-hmr9 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-35jh-r3h4-6jhm"
+aliases = ["CVE-2021-23337"]
+source = "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-4xc9-xhrj-v574"
+aliases = ["CVE-2018-16487"]
+source = "https://osv.dev/vulnerability/GHSA-4xc9-xhrj-v574 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-fvqr-27wr-82fm"
+aliases = ["CVE-2018-3721"]
+source = "https://osv.dev/vulnerability/GHSA-fvqr-27wr-82fm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-jf85-cpcp-j695"
+aliases = ["CVE-2019-10744"]
+source = "https://osv.dev/vulnerability/GHSA-jf85-cpcp-j695 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-p6mc-m468-83gw"
+aliases = ["CVE-2020-8203"]
+source = "https://osv.dev/vulnerability/GHSA-p6mc-m468-83gw (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-r5fr-rjxr-66jc"
+aliases = ["CVE-2026-4800"]
+source = "https://osv.dev/vulnerability/GHSA-r5fr-rjxr-66jc (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-x5rq-j2xg-h7qm"
+aliases = ["CVE-2019-1010266"]
+source = "https://osv.dev/vulnerability/GHSA-x5rq-j2xg-h7qm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-xxjr-mmjv-4gpg"
+aliases = ["CVE-2025-13465"]
+source = "https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/minimist@1.2.0"
+id = "GHSA-vh95-rmgr-6w4m"
+aliases = ["CVE-2020-7598"]
+source = "https://osv.dev/vulnerability/GHSA-vh95-rmgr-6w4m (OSV API query for minimist 1.2.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/minimist@1.2.0"
+id = "GHSA-xvch-5gv4-984h"
+aliases = ["CVE-2021-44906"]
+source = "https://osv.dev/vulnerability/GHSA-xvch-5gv4-984h (OSV API query for minimist 1.2.0, 2026-11-27)"

@@ -1,0 +1,8 @@
+# Known answers for the unknown-lang fixture: a Zig project: no manifest any pinned tool or plugin supports.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "unknown-lang"
+checked = "2026-11-27"
+
+manifests = []
+components = []
+source = "tests/fixtures/repos/unknown-lang: build.zig and src/main.zig only"

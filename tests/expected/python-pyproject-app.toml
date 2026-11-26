@@ -1,0 +1,56 @@
+# Known answers for the python-pyproject-app fixture: a PEP 621 pyproject.toml with no lockfile.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "python-pyproject-app"
+checked = "2026-11-27"
+
+[[manifests]]
+path = "pyproject.toml"
+kind = "manifest"
+source = "tests/fixtures/repos/python-pyproject-app/pyproject.toml"
+
+[[components]]
+purl = "pkg:pypi/jinja2@2.10"
+direct = true
+source = "python-pyproject-app/pyproject.toml line 6"
+
+[[gaps]]
+entry = "click>=8.0"
+line = 7
+reason = "unpinned: no exact version to inventory"
+source = "tests/fixtures/repos/python-pyproject-app/pyproject.toml; same class as the requirements.txt case in DESIGN.md section 3 Task 1"
+
+[[vulns]]
+purl = "pkg:pypi/jinja2@2.10"
+id = "GHSA-462w-v97r-4m45"
+aliases = ["CVE-2019-10906"]
+source = "https://osv.dev/vulnerability/GHSA-462w-v97r-4m45 (OSV API query for jinja2 2.10, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/jinja2@2.10"
+id = "GHSA-cpwx-vrp4-4pq7"
+aliases = ["CVE-2025-27516"]
+source = "https://osv.dev/vulnerability/GHSA-cpwx-vrp4-4pq7 (OSV API query for jinja2 2.10, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/jinja2@2.10"
+id = "GHSA-g3rq-g295-4j3m"
+aliases = ["CVE-2020-28493"]
+source = "https://osv.dev/vulnerability/GHSA-g3rq-g295-4j3m (OSV API query for jinja2 2.10, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/jinja2@2.10"
+id = "GHSA-h5c8-rqwp-cp95"
+aliases = ["CVE-2024-22195"]
+source = "https://osv.dev/vulnerability/GHSA-h5c8-rqwp-cp95 (OSV API query for jinja2 2.10, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/jinja2@2.10"
+id = "GHSA-h75v-3vvj-5mfj"
+aliases = ["CVE-2024-34064"]
+source = "https://osv.dev/vulnerability/GHSA-h75v-3vvj-5mfj (OSV API query for jinja2 2.10, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/jinja2@2.10"
+id = "GHSA-q2x7-8rv6-6q7h"
+aliases = ["CVE-2024-56326"]
+source = "https://osv.dev/vulnerability/GHSA-q2x7-8rv6-6q7h (OSV API query for jinja2 2.10, 2026-11-27)"

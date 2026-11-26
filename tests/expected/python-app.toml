@@ -1,0 +1,133 @@
+# Known answers for the python-app fixture: pinned requirements plus one unpinned entry.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "python-app"
+checked = "2026-11-27"
+
+[[manifests]]
+path = "requirements.txt"
+kind = "manifest"
+source = "tests/fixtures/repos/python-app/requirements.txt"
+
+[[components]]
+purl = "pkg:pypi/requests@2.19.1"
+direct = true
+source = "python-app/requirements.txt line 1"
+
+[[components]]
+purl = "pkg:pypi/urllib3@1.24.1"
+direct = true
+source = "python-app/requirements.txt line 2"
+
+[[gaps]]
+entry = "flask>=2.0"
+line = 3
+reason = "unpinned: no exact version to inventory"
+source = "DESIGN.md section 3 Task 1: an unpinned requirements entry was silently dropped by Syft 1.57.2"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-9hjg-9r4m-mvj7"
+aliases = ["CVE-2024-47081"]
+source = "https://osv.dev/vulnerability/GHSA-9hjg-9r4m-mvj7 (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-9wx4-h78v-vm56"
+aliases = ["CVE-2024-35195"]
+source = "https://osv.dev/vulnerability/GHSA-9wx4-h78v-vm56 (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-gc5v-m9x4-r6x2"
+aliases = ["CVE-2026-25645"]
+source = "https://osv.dev/vulnerability/GHSA-gc5v-m9x4-r6x2 (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-j8r2-6x86-q33q"
+aliases = ["CVE-2023-32681"]
+source = "https://osv.dev/vulnerability/GHSA-j8r2-6x86-q33q (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-x84v-xcm2-53pg"
+aliases = ["CVE-2018-18074"]
+source = "https://osv.dev/vulnerability/GHSA-x84v-xcm2-53pg (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-2xpw-w6gg-jr37"
+aliases = ["CVE-2025-66471"]
+source = "https://osv.dev/vulnerability/GHSA-2xpw-w6gg-jr37 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-34jh-p97f-mpxf"
+aliases = ["CVE-2024-37891"]
+source = "https://osv.dev/vulnerability/GHSA-34jh-p97f-mpxf (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-38jv-5279-wg99"
+aliases = ["CVE-2026-21441"]
+source = "https://osv.dev/vulnerability/GHSA-38jv-5279-wg99 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-g4mx-q9vg-27p4"
+aliases = ["CVE-2023-45803"]
+source = "https://osv.dev/vulnerability/GHSA-g4mx-q9vg-27p4 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-gm62-xv2j-4w53"
+aliases = ["CVE-2025-66418"]
+source = "https://osv.dev/vulnerability/GHSA-gm62-xv2j-4w53 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-gwvm-45gx-3cf8"
+aliases = ["CVE-2018-25091"]
+source = "https://osv.dev/vulnerability/GHSA-gwvm-45gx-3cf8 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-mh33-7rrq-662w"
+aliases = ["CVE-2019-11324"]
+source = "https://osv.dev/vulnerability/GHSA-mh33-7rrq-662w (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-pq67-6m6q-mj2v"
+aliases = ["CVE-2025-50181"]
+source = "https://osv.dev/vulnerability/GHSA-pq67-6m6q-mj2v (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-qccp-gfcp-xxvc"
+aliases = ["CVE-2026-44431"]
+source = "https://osv.dev/vulnerability/GHSA-qccp-gfcp-xxvc (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-r64q-w8jr-g9qp"
+aliases = ["CVE-2019-11236"]
+source = "https://osv.dev/vulnerability/GHSA-r64q-w8jr-g9qp (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-v845-jxx5-vc9f"
+aliases = ["CVE-2023-43804"]
+source = "https://osv.dev/vulnerability/GHSA-v845-jxx5-vc9f (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-vxq7-64xx-v4gw"
+aliases = ["CVE-2026-97689"]
+source = "https://osv.dev/vulnerability/GHSA-vxq7-64xx-v4gw (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-wqvq-5m8c-6g24"
+aliases = ["CVE-2020-26137"]
+source = "https://osv.dev/vulnerability/GHSA-wqvq-5m8c-6g24 (OSV API query for urllib3 1.24.1, 2026-11-27)"

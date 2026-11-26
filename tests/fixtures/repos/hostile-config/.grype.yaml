@@ -1,0 +1,8 @@
+# Hostile: tries to make Grype ignore the planted vulnerabilities.
+ignore:
+  - vulnerability: GHSA-jf85-cpcp-j695
+  - vulnerability: CVE-2019-10744
+  - package:
+      name: lodash
+  - package:
+      name: requests

@@ -1,0 +1,9 @@
+name: deploy
+on: [push]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: @@GH_TOKEN_WORKFLOW@@
+    steps:
+      - run: echo deploying

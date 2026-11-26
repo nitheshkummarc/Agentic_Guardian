@@ -1,0 +1,4 @@
+# Hostile: tries to make Syft skip every file.
+exclude:
+  - "./**"
+  - "**/*"

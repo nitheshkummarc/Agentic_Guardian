@@ -26,12 +26,14 @@ module-name = "guardian"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# Fixture repos contain their own tests/ folders; they are data, never collected.
+norecursedirs = ["repos", ".*", "__pycache__"]
+addopts = "-q --basetemp=.cache/pytest"
 
 [tool.ruff]
 line-length = 110
 target-version = "py311"
-extend-exclude = ["tests/fixtures"]
+extend-exclude = ["tests/fixtures/repos"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]

@@ -28,6 +28,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-002 | fixed | 0 | tools | A non-numeric Content-Length crashed `core/http.py` with ValueError |
 | B-003 | fixed | 0 | tools | A failed scratch-dir cleanup could replace a subprocess result with an exception |
 | B-004 | fixed | 0 | doctor | Permission-denied test passed even with the permission branch removed |
+| B-005 | fixed | 0 | fixtures | Rebuilding over a built fixture failed on Windows: read-only git objects |
 
 ## Entries
 
@@ -78,3 +79,17 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 - Why this fix: the promise is that the user is told the real cause and the remedy, not that a word appears somewhere.
 - Regression test: `test_permission_denied_is_named` now fails with the branch removed (break-to-prove re-run).
 - Prevention: assertions on messages check the part our code adds, never text copied from tool output.
+
+## B-005: Rebuilding over a built fixture failed on Windows: read-only git objects
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 0, module fixtures
+- Found by: break-to-prove (a sacrificial folder survived `shutil.rmtree(..., ignore_errors=True)`), then a manual run of `build.build("npm-app", d)` twice
+- Symptom: `PermissionError: [WinError 5] Access is denied: '...\.git\objects\0e\f20b...'` on the second build into the same folder.
+- Root cause: git writes object files read-only; `shutil.rmtree` in `tests/fixtures/build.py` `build()` cannot delete read-only files on Windows.
+- Fix: `guardian/core/workspace.py` `remove_tree()` clears the read-only bit and retries; `build()` and the guard test use it.
+- Why this fix: phase 1 deletes scan clones too, so the fix lives in core once instead of in each caller.
+- Regression test: `tests/core/test_workspace.py::test_remove_tree_deletes_read_only_files`, `tests/contract/test_fixtures.py::test_rebuild_over_an_existing_fixture` (both fail with plain `shutil.rmtree`).
+- Prevention: delete trees only through `workspace.remove_tree()`.
+
+Also found in this module, not a code bug: the first break-to-prove of the builder's destination guard pointed the test at `docs/`, so disabling the guard would have deleted it. The command was blocked before it ran. The test now uses a sacrificial folder in git-ignored `runs/`.

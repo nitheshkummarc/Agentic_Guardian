@@ -1,0 +1,115 @@
+# Known answers for the mixed-app fixture: npm and Python in subfolders, a Dockerfile and a CI workflow with risky patterns.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "mixed-app"
+checked = "2026-11-27"
+
+[[manifests]]
+path = "web/package.json"
+kind = "manifest"
+source = "tests/fixtures/repos/mixed-app/web/package.json"
+
+[[manifests]]
+path = "web/package-lock.json"
+kind = "lockfile"
+source = "tests/fixtures/repos/mixed-app/web/package-lock.json"
+
+[[manifests]]
+path = "api/requirements.txt"
+kind = "manifest"
+source = "tests/fixtures/repos/mixed-app/api/requirements.txt"
+
+[[components]]
+purl = "pkg:npm/lodash@4.17.4"
+direct = true
+dev = false
+lock_line = 14
+source = "mixed-app/web/package-lock.json line 14 (packages[node_modules/lodash]); package.json dependencies"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-29mw-wpgm-hmr9"
+aliases = ["CVE-2020-28500"]
+source = "https://osv.dev/vulnerability/GHSA-29mw-wpgm-hmr9 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-35jh-r3h4-6jhm"
+aliases = ["CVE-2021-23337"]
+source = "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-4xc9-xhrj-v574"
+aliases = ["CVE-2018-16487"]
+source = "https://osv.dev/vulnerability/GHSA-4xc9-xhrj-v574 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-fvqr-27wr-82fm"
+aliases = ["CVE-2018-3721"]
+source = "https://osv.dev/vulnerability/GHSA-fvqr-27wr-82fm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-jf85-cpcp-j695"
+aliases = ["CVE-2019-10744"]
+source = "https://osv.dev/vulnerability/GHSA-jf85-cpcp-j695 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-p6mc-m468-83gw"
+aliases = ["CVE-2020-8203"]
+source = "https://osv.dev/vulnerability/GHSA-p6mc-m468-83gw (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-r5fr-rjxr-66jc"
+aliases = ["CVE-2026-4800"]
+source = "https://osv.dev/vulnerability/GHSA-r5fr-rjxr-66jc (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-x5rq-j2xg-h7qm"
+aliases = ["CVE-2019-1010266"]
+source = "https://osv.dev/vulnerability/GHSA-x5rq-j2xg-h7qm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-xxjr-mmjv-4gpg"
+aliases = ["CVE-2025-13465"]
+source = "https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[components]]
+purl = "pkg:pypi/urllib3@1.24.1"
+direct = true
+source = "mixed-app/api/requirements.txt line 1"
+
+[[signals]]
+file = "Dockerfile"
+line = 1
+what = "base image uses the latest tag"
+source = "tests/fixtures/repos/mixed-app/Dockerfile line 1, planted"
+
+[[signals]]
+file = "Dockerfile"
+line = 2
+what = "remote script piped to a shell"
+source = "tests/fixtures/repos/mixed-app/Dockerfile line 2, planted"
+
+[[signals]]
+file = "Dockerfile"
+line = 5
+what = "npm install instead of npm ci"
+source = "tests/fixtures/repos/mixed-app/Dockerfile line 5, planted"
+
+[[signals]]
+file = ".github/workflows/ci.yml"
+line = 8
+what = "third-party action pinned by tag, not by commit SHA"
+source = "tests/fixtures/repos/mixed-app/.github/workflows/ci.yml line 8, planted"
+
+[[signals]]
+file = ".github/workflows/ci.yml"
+line = 9
+what = "remote script piped to a shell in CI"
+source = "tests/fixtures/repos/mixed-app/.github/workflows/ci.yml line 9, planted"

@@ -12,6 +12,7 @@ Workspace paths: the project root and the `.cache/` folders every module writes 
 |---|---|---|
 | `ROOT` | The workspace root (`supply-guardian/`) | done |
 | `cache_dir(*parts) -> Path` | Return ROOT/.cache/<parts>, creating it if missing | done |
+| `remove_tree(path)` | Delete path and everything under it, including read-only files such as git objects; missing is fine | done |
 
 ## guardian/core/proc.py
 
@@ -90,3 +91,22 @@ Command line entry point (`guardian`, argparse). Commands arrive with their phas
 | `doctor_checks() -> list[Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images | done |
 | `cmd_doctor(args) -> int` | Print one line per check and return 1 if any failed | done |
 | `main(argv) -> int` | Parse argv and run the chosen command | done |
+
+## tests/fixtures/build.py (test infrastructure)
+
+Build a fixture repo from `tests/fixtures/repos/<name>/` into a git repo, planting generated fake secrets. Used by tests and by the phase 0 tool probe.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `REPOS`, `NAMES` | The fixture folder and the nine fixture names from DESIGN.md section 11 | done |
+| `GIT_ENV` | Fixed author, committer and dates so every build has the same commit ids | done |
+| `_stream(label, n, alphabet) -> str` | Return n characters from alphabet derived from label by SHA-256 (deterministic, not random) | done |
+| `_private_key(label) -> str` | Return a PEM-shaped fake RSA private key (random bytes, not a key) | done |
+| `fake_secrets() -> dict` | Return every placeholder name mapped to its generated fake value | done |
+| `_fill(text, secrets) -> str` | Replace each @@NAME@@ placeholder with its fake value | done |
+| `Commit` | One fixture commit: files to add from the fixture folder, files to delete, and the message | done |
+| `HISTORY` | Commit steps per fixture; fixtures not listed get one commit with every file | done |
+| `_git(repo, *args) -> str` | Run git in repo through core/proc.py with the fixed identity; raise on failure | done |
+| `_copy(src_root, dest, rel, secrets)` | Copy one fixture file to dest with placeholders filled, byte-exact otherwise | done |
+| `_hostile_ignore(dest, first_commit) -> str` | Return a .gitleaksignore that lists the planted GitHub token's fingerprints (git and dir mode) | done |
+| `build(name, dest) -> Path` | Build fixture name into dest (under .cache/) as a git repo on branch main and return dest | done |

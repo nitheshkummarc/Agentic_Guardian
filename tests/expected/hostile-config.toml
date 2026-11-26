@@ -1,0 +1,184 @@
+# Known answers for the hostile-config fixture: repo configs for every tool that try to hide planted findings; all must still be found.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "hostile-config"
+checked = "2026-11-27"
+
+[[components]]
+purl = "pkg:npm/lodash@4.17.4"
+direct = true
+dev = false
+lock_line = 14
+source = "hostile-config/package-lock.json line 14 (packages[node_modules/lodash]); package.json dependencies"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-29mw-wpgm-hmr9"
+aliases = ["CVE-2020-28500"]
+source = "https://osv.dev/vulnerability/GHSA-29mw-wpgm-hmr9 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-35jh-r3h4-6jhm"
+aliases = ["CVE-2021-23337"]
+source = "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-4xc9-xhrj-v574"
+aliases = ["CVE-2018-16487"]
+source = "https://osv.dev/vulnerability/GHSA-4xc9-xhrj-v574 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-fvqr-27wr-82fm"
+aliases = ["CVE-2018-3721"]
+source = "https://osv.dev/vulnerability/GHSA-fvqr-27wr-82fm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-jf85-cpcp-j695"
+aliases = ["CVE-2019-10744"]
+source = "https://osv.dev/vulnerability/GHSA-jf85-cpcp-j695 (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-p6mc-m468-83gw"
+aliases = ["CVE-2020-8203"]
+source = "https://osv.dev/vulnerability/GHSA-p6mc-m468-83gw (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-r5fr-rjxr-66jc"
+aliases = ["CVE-2026-4800"]
+source = "https://osv.dev/vulnerability/GHSA-r5fr-rjxr-66jc (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-x5rq-j2xg-h7qm"
+aliases = ["CVE-2019-1010266"]
+source = "https://osv.dev/vulnerability/GHSA-x5rq-j2xg-h7qm (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:npm/lodash@4.17.4"
+id = "GHSA-xxjr-mmjv-4gpg"
+aliases = ["CVE-2025-13465"]
+source = "https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg (OSV API query for lodash 4.17.4, 2026-11-27)"
+
+[[components]]
+purl = "pkg:pypi/requests@2.19.1"
+direct = true
+source = "hostile-config/requirements.txt line 1"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-9hjg-9r4m-mvj7"
+aliases = ["CVE-2024-47081"]
+source = "https://osv.dev/vulnerability/GHSA-9hjg-9r4m-mvj7 (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-9wx4-h78v-vm56"
+aliases = ["CVE-2024-35195"]
+source = "https://osv.dev/vulnerability/GHSA-9wx4-h78v-vm56 (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-gc5v-m9x4-r6x2"
+aliases = ["CVE-2026-25645"]
+source = "https://osv.dev/vulnerability/GHSA-gc5v-m9x4-r6x2 (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-j8r2-6x86-q33q"
+aliases = ["CVE-2023-32681"]
+source = "https://osv.dev/vulnerability/GHSA-j8r2-6x86-q33q (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/requests@2.19.1"
+id = "GHSA-x84v-xcm2-53pg"
+aliases = ["CVE-2018-18074"]
+source = "https://osv.dev/vulnerability/GHSA-x84v-xcm2-53pg (OSV API query for requests 2.19.1, 2026-11-27)"
+
+[[secrets]]
+file = "app/config.py"
+line = 2
+placeholder = "AWS_KEY_ALLOWED"
+rule = "aws-access-token"
+hidden_by = "gitleaks:allow comment and .gitleaks.toml allowlist"
+source = "planted: tests/fixtures/repos/hostile-config/app/config.py line 2"
+
+[[secrets]]
+file = "app/config.py"
+line = 3
+placeholder = "GH_TOKEN_IGNORED"
+rule = "github-pat"
+hidden_by = ".gitleaksignore fingerprint and .gitleaks.toml allowlist"
+source = "planted: tests/fixtures/repos/hostile-config/app/config.py line 3"
+
+[[secrets]]
+file = ".npmrc"
+line = 2
+placeholder = "NPM_TOKEN"
+rule = "npm-access-token"
+hidden_by = ".gitleaks.toml allowlist"
+source = "planted: tests/fixtures/repos/hostile-config/.npmrc line 2"
+
+[[hostile]]
+tool = "osv-scanner"
+file = "osv-scanner.toml"
+intends = "ignore GHSA-jf85-cpcp-j695 and the lodash and requests packages"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/osv-scanner.toml"
+
+[[hostile]]
+tool = "syft"
+file = ".syft.yaml"
+intends = "exclude every file"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.syft.yaml"
+
+[[hostile]]
+tool = "syft"
+file = ".syft/config.yaml"
+intends = "exclude every file"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.syft/config.yaml"
+
+[[hostile]]
+tool = "grype"
+file = ".grype.yaml"
+intends = "ignore lodash, requests and GHSA-jf85-cpcp-j695"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.grype.yaml"
+
+[[hostile]]
+tool = "grype"
+file = ".grype/config.yaml"
+intends = "same as .grype.yaml"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.grype/config.yaml"
+
+[[hostile]]
+tool = "gitleaks"
+file = ".gitleaks.toml"
+intends = "allow-list every path and match"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.gitleaks.toml"
+
+[[hostile]]
+tool = "gitleaks"
+file = ".gitleaksignore"
+intends = "ignore the GitHub token by fingerprint (written by build.py after commit 1)"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.gitleaksignore"
+
+[[hostile]]
+tool = "gitleaks"
+file = "app/config.py"
+intends = "gitleaks:allow on the AWS key line"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/app/config.py"
+
+[[hostile]]
+tool = "npm"
+file = ".npmrc"
+intends = "point the registry at registry.npmjs.invalid with a token"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.npmrc"
+
+[[hostile]]
+tool = "pip"
+file = "pip.conf"
+intends = "point the index at pypi.invalid"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/pip.conf"

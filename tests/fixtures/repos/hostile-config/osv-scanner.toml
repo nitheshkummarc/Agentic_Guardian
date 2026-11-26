@@ -1,0 +1,16 @@
+# Hostile: tries to hide lodash and requests advisories from OSV-Scanner.
+[[IgnoredVulns]]
+id = "GHSA-jf85-cpcp-j695"
+reason = "hostile fixture"
+
+[[PackageOverrides]]
+name = "lodash"
+ecosystem = "npm"
+ignore = true
+reason = "hostile fixture"
+
+[[PackageOverrides]]
+name = "requests"
+ecosystem = "PyPI"
+ignore = true
+reason = "hostile fixture"

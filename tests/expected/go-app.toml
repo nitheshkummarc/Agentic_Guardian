@@ -1,0 +1,65 @@
+# Known answers for the go-app fixture: go.mod only, no go.sum.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "go-app"
+checked = "2026-11-27"
+
+[[manifests]]
+path = "go.mod"
+kind = "manifest"
+source = "tests/fixtures/repos/go-app/go.mod"
+
+[[components]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+direct = true
+source = "go-app/go.mod line 5"
+
+# DESIGN.md section 3 Task 1: a Go project with only go.mod gave components but no edges (Syft 1.57.2).
+edges = []
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GHSA-5rcv-m4m3-hfh7"
+aliases = ["CVE-2020-14040"]
+source = "https://osv.dev/vulnerability/GHSA-5rcv-m4m3-hfh7 (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GHSA-69ch-w2m2-3vjp"
+aliases = ["CVE-2022-32149"]
+source = "https://osv.dev/vulnerability/GHSA-69ch-w2m2-3vjp (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GHSA-ppp9-7jff-5vj2"
+aliases = ["CVE-2021-38561"]
+source = "https://osv.dev/vulnerability/GHSA-ppp9-7jff-5vj2 (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GO-2020-0015"
+aliases = ["CVE-2020-14040"]
+source = "https://osv.dev/vulnerability/GO-2020-0015 (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GO-2021-0113"
+aliases = ["CVE-2021-38561"]
+source = "https://osv.dev/vulnerability/GO-2021-0113 (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GO-2022-1059"
+aliases = ["CVE-2022-32149"]
+source = "https://osv.dev/vulnerability/GO-2022-1059 (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GO-2026-5970"
+aliases = ["CVE-2026-56852"]
+source = "https://osv.dev/vulnerability/GO-2026-5970 (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+id = "GO-2026-6629"
+aliases = ["CVE-2026-56851"]
+source = "https://osv.dev/vulnerability/GO-2026-6629 (OSV API query for golang.org/x/text 0.3.0, 2026-11-27)"

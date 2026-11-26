@@ -1,0 +1,65 @@
+# Known answers for the maven-app fixture: a pom.xml with one direct dependency and no lockfile.
+# Every value names its source; nothing here comes from Supply Guardian code.
+fixture = "maven-app"
+checked = "2026-11-27"
+
+[[manifests]]
+path = "pom.xml"
+kind = "manifest"
+source = "tests/fixtures/repos/maven-app/pom.xml"
+
+[[components]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+source = "maven-app/pom.xml line 10; direct stays unknown where Syft cannot tell (DESIGN.md section 3 Task 1)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-3pxv-7cmr-fjr4"
+aliases = ["CVE-2026-34480"]
+source = "https://osv.dev/vulnerability/GHSA-3pxv-7cmr-fjr4 (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-6hg6-v5c8-fphq"
+aliases = ["CVE-2026-34477"]
+source = "https://osv.dev/vulnerability/GHSA-6hg6-v5c8-fphq (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-7rjr-3q55-vv33"
+aliases = ["CVE-2021-45046"]
+source = "https://osv.dev/vulnerability/GHSA-7rjr-3q55-vv33 (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-8489-44mv-ggj8"
+aliases = ["CVE-2021-44832"]
+source = "https://osv.dev/vulnerability/GHSA-8489-44mv-ggj8 (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-h383-gmxw-35v2"
+aliases = ["CVE-2026-34479"]
+source = "https://osv.dev/vulnerability/GHSA-h383-gmxw-35v2 (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-jfh8-c2jp-5v3q"
+aliases = ["CVE-2021-44228"]
+source = "https://osv.dev/vulnerability/GHSA-jfh8-c2jp-5v3q (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-p6xc-xr62-6r2g"
+aliases = ["CVE-2021-45105"]
+source = "https://osv.dev/vulnerability/GHSA-p6xc-xr62-6r2g (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+id = "GHSA-vc5p-v9hr-52mj"
+aliases = ["CVE-2025-68161"]
+source = "https://osv.dev/vulnerability/GHSA-vc5p-v9hr-52mj (OSV API query for org.apache.logging.log4j:log4j-core 2.14.1, 2026-11-27)"
+
+[[kev]]
+cve = "CVE-2021-44228"
+source = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog (Log4Shell, listed 2021-12-10)"

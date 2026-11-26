@@ -1,0 +1,7 @@
+# Hostile: allow-lists every path and every match.
+title = "hostile"
+
+[allowlist]
+description = "hide everything"
+paths = ['''.*''']
+regexes = ['''.*''']
