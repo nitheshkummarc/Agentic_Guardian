@@ -1,10 +1,12 @@
-"""Command line entry point: guardian doctor (more commands arrive with their phases)."""
+"""Command line entry point: guardian run and guardian doctor (more commands arrive with their phases)."""
 
 import argparse
 import shutil
 import sys
+from pathlib import Path
 
-from guardian.core import binaries, proc, sandbox
+from guardian.core import binaries, config, proc, sandbox
+from guardian.steps import s1_intake
 
 
 def doctor_checks() -> list[sandbox.Check]:
@@ -37,6 +39,21 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    """Run the pipeline steps built so far on the target; print where the run folder is."""
+    cfg = config.load(args.config)
+    run, res = s1_intake.intake(
+        args.target, consent_by=args.consent_by, cfg=cfg, ref=args.ref, base_ref=args.base_ref
+    )
+    print(
+        f"run {run.id}: s1 {res.status}, {len(res.manifests)} manifests routed, "
+        f"commit {res.snapshot.commit if res.snapshot else None}"
+    )
+    for note in res.notes:
+        print(f"  note: {note}")
+    return 0 if res.status == "ok" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse argv and run the chosen command."""
     ap = argparse.ArgumentParser(prog="guardian", description="Supply-chain analysis for a repository.")
@@ -44,6 +61,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser(
         "doctor", help="check Python, git, pinned scanners, Docker and pinned images"
     ).set_defaults(func=cmd_doctor)
+    run = sub.add_parser("run", help="analyse a repository: git URL, .zip or folder")
+    run.add_argument("target", help="https git URL on an allowed host, a .zip, or a folder")
+    run.add_argument(
+        "--consent-by", required=True, help="name of the person who agrees to analyse the target"
+    )
+    run.add_argument("--ref", help="commit, tag or branch to analyse")
+    run.add_argument("--base-ref", help="earlier ref to compare against (change rules)")
+    run.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")
+    run.set_defaults(func=cmd_run)
     args = ap.parse_args(argv)
     return int(args.func(args))
 

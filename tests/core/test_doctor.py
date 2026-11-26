@@ -96,3 +96,11 @@ def test_cli_doctor_exit_code(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     assert "FAIL" in out and "docker not found" in out
     monkeypatch.setattr(cli, "doctor_checks", lambda: [ok])
     assert cli.main(["doctor"]) == 0
+
+
+def test_cli_run_needs_consent(capsys: pytest.CaptureFixture[str]) -> None:
+    """guardian run without --consent-by exits with a usage error before doing anything."""
+    with pytest.raises(SystemExit) as e:
+        cli.main(["run", "some-folder"])
+    assert e.value.code == 2
+    assert "--consent-by" in capsys.readouterr().err

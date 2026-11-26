@@ -17,6 +17,7 @@ Workspace paths (D54) and the run folder runs/<id>/ with atomic step files and w
 | `Run` | One run folder runs/<id>/: step results in steps/, raw tool output in raw/ (written once). | done |
 | `Run.write_step(name, result) -> Path` | Write steps/<name>.json atomically (temp file, then rename). | done |
 | `Run.read_step(name, model) -> M` | Read steps/<name>.json through model; a file that does not match raises ValueError. | done |
+| `Run.write_json(name, result)` | Write <name> at the run root atomically (run.json, report.json). | done |
 | `Run.write_raw(name, data) -> Path` | Write raw/<name> once; an existing file is never replaced (FileExistsError). | done |
 | `Run.raw_path(name) -> Path` | Return raw/<name>, refusing names that leave raw/. | done |
 | `new_run(runs_dir) -> Run` | Create runs/<YYYYMMDDTHHMMSSZ-xxxx>/ with steps/ and raw/ and return it. | done |
@@ -32,6 +33,12 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Consent` | Who agreed to analyse which target, and when (recorded before any fetch). | done |
 | `PluginError` | A plugin that failed to load or a hook that raised; the run continues without it. | done |
 | `Snapshot` | The analysed copy of the target: commit (None for a plain folder) and how much history it has. | done |
+| `SourceKind` | git, zip or folder | done |
+| `Source` | The target as given on the command line: kind, location, and refs (None when not given). | done |
+| `ManifestFile` | A manifest or lockfile in the snapshot and the plugin it is routed to. | done |
+| `Conflict` | A file two plugins of equal priority both claim; neither gets it. | done |
+| `S1Result` | steps/s1.json: source, consent, snapshots, routed manifests and everything skipped or limited. | done |
+| `RunMeta` | run.json: run id, target, creation time, tool versions and the status of each step run so far. | done |
 
 ## guardian/core/config.py
 
@@ -106,7 +113,8 @@ Discover plugins in guardian/packages/*, check their contract, route files to th
 
 | Name | Purpose | Status |
 |---|---|---|
-| `RouteConflict` | Two plugins with the same priority claim one file. | done |
+| `RouteConflict` | Two plugins with the same priority claim one file | done |
+| `RouteConflict.__init__(path, plugins, priority)` | Keep the claiming plugin names for the s1 record | done |
 | `Registry` | Loaded plugins by name and the plugins that failed to load. | done |
 | `Registry.route(rel_path) -> tuple[str, FileKind] \| None` | Return (plugin, kind) for the highest-priority claim on rel_path, None if unclaimed. | done |
 | `_contract_error(name, plugin) -> str \| None` | Return why plugin breaks the contract (DESIGN.md section 6), or None. | done |
@@ -139,6 +147,22 @@ Snapshot clones of the target (history optional) and no-checkout scan clones (D4
 | `snapshot(source, dest, ref, full_history) -> Snapshot` | Copy source (https URL, git folder or plain folder) to dest at ref; return commit and history depth. | done |
 | `_copy_folder(src, dest) -> Snapshot` | Copy a plain folder without following or copying symlinks; record what was skipped. | done |
 | `scan_clone(snapshot_dir, dest) -> Path` | Make a no-checkout clone sharing snapshot_dir's objects: no working files, same HEAD. | done |
+
+## guardian/steps/s1_intake.py
+
+s1 intake: check the target, record consent, snapshot it, route every manifest to a plugin.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `MAX_FILES` | File cap for the walk (50,000) | done |
+| `classify(target, allowed_hosts) -> SourceKind` | Return git, zip or folder for target; refuse a disallowed URL or a missing path before any fetch. | done |
+| `intake(target, consent_by, cfg, runs_dir, registry, ref, base_ref) -> tuple[workspace.Run, S1Result]` | Run s1 and write steps/s1.json and run.json; return the run and its result. | done |
+| `_snapshot(kind, target, run, cfg, ref) -> Snapshot` | Unpack a zip or clone or copy the target into runs/<id>/src/. | done |
+| `_base(run, base_ref, res) -> Snapshot \| None` | Check out base_ref from the local snapshot into base/; record why when it cannot. | done |
+| `_route(src, reg, res) -> None` | Walk src (not .git) and route each file; conflicts and the file cap are recorded. | done |
+| `_tree_bytes(root) -> int` | Return the size of the working files under root, .git excluded. | done |
+| `_finish(run, target, res) -> S1Result` | Write steps/s1.json and run.json with the s1 status. | done |
+| `record_status(run, target, step, status) -> None` | Create or update run.json with a step's status and the pinned tool versions. | done |
 
 ## guardian/core/proc.py
 
@@ -237,12 +261,13 @@ Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
-Command line entry point (`guardian`, argparse). Commands arrive with their phases.
+Command line entry point (`guardian`, argparse): `run`, `doctor`. Other commands arrive with their phases.
 
 | Name | Purpose | Status |
 |---|---|---|
 | `doctor_checks() -> list[Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images | done |
 | `cmd_doctor(args) -> int` | Print one line per check and return 1 if any failed | done |
+| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target; print where the run folder is. | done |
 | `main(argv) -> int` | Parse argv and run the chosen command | done |
 
 ## tests/contract/__init__.py (test infrastructure)

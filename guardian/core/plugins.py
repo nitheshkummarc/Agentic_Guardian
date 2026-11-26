@@ -16,6 +16,11 @@ PACKAGES_DIR = Path(__file__).resolve().parents[1] / "packages"
 class RouteConflict(ValueError):
     """Two plugins with the same priority claim one file."""
 
+    def __init__(self, path: str, plugins: list[str], priority: int) -> None:
+        """Keep the claiming plugin names for the s1 record."""
+        super().__init__(f"{path} claimed by {', '.join(plugins)} at priority {priority}")
+        self.plugins = plugins
+
 
 @dataclass
 class Registry:
@@ -32,7 +37,7 @@ class Registry:
         top = max(c[0] for c in claims)
         best = sorted((n, k) for prio, n, k in claims if prio == top)
         if len(best) > 1:
-            raise RouteConflict(f"{rel_path} claimed by {', '.join(n for n, _ in best)} at priority {top}")
+            raise RouteConflict(rel_path, [n for n, _ in best], top)
         return best[0]
 
 

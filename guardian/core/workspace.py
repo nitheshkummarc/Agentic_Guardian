@@ -47,15 +47,19 @@ class Run:
 
     def write_step(self, name: str, result: BaseModel) -> Path:
         """Write steps/<name>.json atomically (temp file, then rename)."""
-        path = self.root / "steps" / f"{name}.json"
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(result.model_dump_json(indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-        return path
+        return self.write_json(f"steps/{name}.json", result)
 
     def read_step(self, name: str, model: type[M]) -> M:
         """Read steps/<name>.json through model; a file that does not match raises ValueError."""
         return model.model_validate_json((self.root / "steps" / f"{name}.json").read_text(encoding="utf-8"))
+
+    def write_json(self, name: str, result: BaseModel) -> Path:
+        """Write <name> at the run root atomically (run.json, report.json)."""
+        path = self.root / name
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        return path
 
     def write_raw(self, name: str, data: bytes) -> Path:
         """Write raw/<name> once; an existing file is never replaced (FileExistsError)."""

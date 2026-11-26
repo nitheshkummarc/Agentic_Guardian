@@ -37,3 +37,56 @@ class Snapshot(Model):
     commit: str | None
     history: History
     skipped: list[str] = []
+
+
+SourceKind = Literal["git", "zip", "folder"]
+
+
+class Source(Model):
+    """The target as given on the command line: kind, location, and refs (None when not given)."""
+
+    kind: SourceKind
+    location: str
+    ref: str | None = None
+    base_ref: str | None = None
+
+
+class ManifestFile(Model):
+    """A manifest or lockfile in the snapshot and the plugin it is routed to."""
+
+    path: str
+    kind: Literal["manifest", "lockfile"]
+    plugin: str
+
+
+class Conflict(Model):
+    """A file two plugins of equal priority both claim; neither gets it."""
+
+    path: str
+    plugins: list[str]
+
+
+class S1Result(Model):
+    """steps/s1.json: source, consent, snapshots, routed manifests and everything skipped or limited."""
+
+    status: StepStatus
+    source: Source
+    consent: Consent
+    snapshot: Snapshot | None
+    base_snapshot: Snapshot | None = None
+    manifests: list[ManifestFile] = []
+    conflicts: list[Conflict] = []
+    plugins: list[str] = []
+    plugin_errors: list[PluginError] = []
+    files_seen: int = 0
+    notes: list[str] = []
+
+
+class RunMeta(Model):
+    """run.json: run id, target, creation time, tool versions and the status of each step run so far."""
+
+    id: str
+    target: str
+    created: datetime
+    tools: dict[str, str] = {}
+    steps: dict[str, StepStatus] = {}

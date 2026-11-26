@@ -38,6 +38,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-012 | fixed | 0 | tool probe | A local path leaked into `probe.json`: OSV-Scanner prints paths without the drive letter |
 | B-013 | fixed | 1 | core foundation | Symlink protection applied only to the clone, not to the later checkout of a ref |
 | B-014 | fixed | 1 | core foundation | Two tests could not fail: the symlink test on Windows and the bad-purl test |
+| B-015 | fixed | 1 | s1 intake | Four s1 behaviours had no failing test (.git walked, history note, zip commit, run.json status) |
 
 ## Entries
 
@@ -210,3 +211,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: a test must target the line it protects, not a platform default or another guard.
 - Regression test: both tests now fail under their mutations (verification record).
 - Prevention: when a guard has a backstop, add an input only that guard catches.
+
+## B-015: Four s1 behaviours had no failing test
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 1, module s1 intake
+- Found by: break-to-prove (4 of 14 mutations survived)
+- Symptom: with these changes all tests still passed: walking `.git` in `_route()`; dropping the "history not scanned" note; a zip snapshot reporting a commit; `record_status()` always writing `ok`.
+- Root cause: the tests checked the main result fields but not `files_seen`, the notes, the zip commit or `run.json`.
+- Fix: `test_s1_invariants` compares `files_seen` with `git ls-files` of the snapshot on every fixture (two paths); `test_zip_target` asserts commit `None`, history `none` and the note; `test_zip_over_size_cap_fails_safely` reads `run.json`.
+- Why this fix: each assertion targets the one line it protects; the two-path check also covers any future walk change.
+- Regression test: the four mutations now fail (verification record).
+- Prevention: every field a step writes gets an assertion, including run.json and notes.

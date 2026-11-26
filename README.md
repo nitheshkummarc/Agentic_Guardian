@@ -21,6 +21,14 @@ pip users can install the runtime dependencies from `requirements.txt`, which is
 uv export --frozen --no-dev --no-emit-project --no-hashes --no-annotate --format requirements-txt -o requirements.txt
 ```
 
+Analyse a repository (git URL on an allowed host, a `.zip`, or a folder). The target is always given on the command line; nothing is fetched before consent is recorded:
+
+```
+uv run guardian run <target> --consent-by "<your name>" [--ref <commit>] [--base-ref <commit>] [--config my.toml]
+```
+
+Each run writes `runs/<id>/` (`run.json`, `steps/sN.json`, `raw/`, `audit.jsonl`). The run currently covers s1 intake (snapshot and routing); later steps are added phase by phase.
+
 Check the environment:
 
 ```
