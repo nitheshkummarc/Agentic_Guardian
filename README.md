@@ -1,0 +1,33 @@
+# Supply Guardian
+
+A local, open-source tool that analyses a repository's software supply chain: discover, detect, prioritise, remediate and validate. The core is ecosystem-neutral; each ecosystem is a plugin folder (npm and Python first).
+
+Status: in development, phase 0 (tool setup). The design is `docs/DESIGN.md`.
+
+## Setup
+
+Requirements: Python 3.11, [uv](https://docs.astral.sh/uv/), git.
+
+```
+uv sync                                  # creates .venv/ from uv.lock (cache in .cache/uv/)
+uv run python scripts/setup_tools.py     # downloads the pinned scanners into tools/bin/ and checks each SHA-256
+```
+
+`scripts/setup_tools.py` installs exactly the versions in `tools/tools.lock` (Syft, Grype, OSV-Scanner, Gitleaks) for Windows, Linux or macOS. A download whose SHA-256 differs from the lock file is deleted and nothing is installed. Run it again with `--force` to reinstall.
+
+pip users can install the runtime dependencies from `requirements.txt`, which is exported from `uv.lock`:
+
+```
+uv export --frozen --no-dev --no-emit-project --no-hashes --no-annotate --format requirements-txt -o requirements.txt
+```
+
+Everything the project downloads or writes stays inside this folder: `tools/bin/`, `.cache/`, `runs/`, `results/`.
+
+## Checks
+
+```
+uv run pytest
+uv run ruff check
+uv run ruff format --check
+uv run mypy guardian/ scripts/
+```

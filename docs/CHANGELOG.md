@@ -1,5 +1,17 @@
 # Design changelog
 
+## v3.5 (27 Nov 2026)
+
+Owner decisions during phase 0 (tool setup).
+
+| Area | Change |
+|---|---|
+| HTTP | `core/http.py` keeps "no cross-host redirects" as the default; an explicit per-call redirect map is allowed, used only by `scripts/setup_tools.py` for GitHub release assets (D55). Found by probing a real release download |
+| Sandbox | Images named and pinned by digest: `node:22-bookworm-slim`, `python:3.11-slim-bookworm` (D56) |
+| Agents | Default provider Groq, model `llama-3.3-70b-versatile` (D51, section 10) |
+| CLI | `argparse` from the standard library, no CLI dependency (D1, section 5) |
+| Packaging | `requirements.txt` exported from `uv.lock` as plain pins (no hashes), runtime only; a test keeps it in sync (section 5) |
+
 ## v3.4 (27 Nov 2026)
 
 Owner decisions before the build.

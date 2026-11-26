@@ -1,0 +1,53 @@
+# Package definition for Supply Guardian: supply-chain analysis for any repository.
+[project]
+name = "supply-guardian"
+version = "0.1.0"
+description = "Discover, detect, prioritise, remediate and validate software supply-chain risks in a repository"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
+]
+
+[project.scripts]
+guardian = "guardian.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+cache-dir = ".cache/uv"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "guardian"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+ignore = ["S603", "S607"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["guardian"]
+
+[dependency-groups]
+dev = [
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]

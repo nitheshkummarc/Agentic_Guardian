@@ -1,0 +1,68 @@
+# Code map
+
+Every file in `guardian/` and `scripts/`, and every function, class and hook in them. Check here before writing a new function; reuse what exists. The purpose line matches the docstring.
+
+Status: `planned` or `done`.
+
+## guardian/core/workspace.py
+
+Workspace paths: the project root and the `.cache/` folders every module writes under (D54).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ROOT` | The workspace root (`supply-guardian/`) | done |
+| `cache_dir(*parts) -> Path` | Return ROOT/.cache/<parts>, creating it if missing | done |
+
+## guardian/core/proc.py
+
+Run a subprocess with no shell, a timeout, a clean environment and an empty working dir and HOME.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ProcResult` | Outcome of one subprocess run: exit code (None if it never finished), raw stdout bytes, stderr text | done |
+| `clean_env(home, extra) -> dict` | Return a minimal environment: OS essentials, every home variable set to home, then extra | done |
+| `run(argv, *, timeout_s, env) -> ProcResult` | Run argv without a shell in a fresh empty dir under .cache/proc/ (also HOME); return a ProcResult | done |
+| `_text(data) -> str` | Decode stderr bytes for messages; undecodable bytes are replaced | done |
+| `_since(start) -> float` | Seconds since start, rounded to milliseconds | done |
+
+## guardian/core/http.py
+
+HTTP on httpx: host allow-list, https only, no cross-host redirects, size caps, timeouts.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `HttpError` | A request refused by policy or failed: host, scheme, redirect, size cap, status or transport | done |
+| `get_bytes(url, *, allowed_hosts, max_bytes, timeout_s, redirects, transport) -> bytes` | GET url under the policy and return the body, at most max_bytes | done |
+| `download(url, dest, *, allowed_hosts, max_bytes, timeout_s, redirects, transport) -> str` | Stream url into dest under the policy and return the SHA-256 hex; dest is removed on any failure | done |
+| `_check_url(url, allowed_hosts)` | Refuse a non-https URL or a host outside the allow-list | done |
+| `_open(...)` | Follow allowed redirects by hand and yield the final body as capped chunks | done |
+| `_capped(chunks, max_bytes)` | Yield chunks and raise once their total passes max_bytes | done |
+
+## guardian/core/binaries.py
+
+Find the pinned scanner binaries in `tools/bin/` and check their versions against `tools/tools.lock`.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `LOCK_PATH`, `BIN_DIR` | `tools/tools.lock` and `tools/bin/` | done |
+| `Asset` | One release file for one platform: its URL and published SHA-256 | done |
+| `ToolPin` | A tool pinned in tools.lock: version, version command, checksum list URL and assets per platform | done |
+| `BinaryStatus` | Result of checking one pinned tool: where it is, which version it reports, and whether that matches | done |
+| `platform_key(system, machine) -> str` | Return the lock file platform key <os>-<arch> for this machine, or for the given names | done |
+| `load_lock(path) -> dict[str, ToolPin]` | Parse tools.lock into ToolPins; refuse an asset without a 64-hex SHA-256 | done |
+| `exe_name(name) -> str` | Return the binary file name for name on this OS (.exe on Windows) | done |
+| `find(name, bin_dir) -> Path \| None` | Return the pinned binary in bin_dir, or None; PATH is never searched | done |
+| `parse_version(output) -> str \| None` | Return the first x.y.z in a tool's version output, or None | done |
+| `run_version(path, pin) -> str \| None` | Run the binary's version command through core/proc.py and return the version it reports | done |
+| `check(pins, bin_dir, version_of) -> list[BinaryStatus]` | Check each pinned tool: present in bin_dir and reporting exactly the pinned version | done |
+
+## scripts/setup_tools.py
+
+Download the pinned scanner binaries from `tools/tools.lock` into `tools/bin/`, checking each SHA-256.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ALLOWED_HOSTS`, `REDIRECTS` | `github.com`, and its one allowed redirect to `release-assets.githubusercontent.com` (D55) | done |
+| `extract_binary(asset, member, dest) -> Path` | Write only the top-level member named member from a zip or tar.gz (or the raw asset) to dest | done |
+| `install(pin, platform_key, *, bin_dir, download_dir, download) -> Path` | Download pin's asset for platform_key, refuse a SHA-256 mismatch, and install the binary in bin_dir | done |
+| `main(argv) -> int` | Install every pinned tool that is missing or at the wrong version; print one line per tool | done |

@@ -1,21 +1,23 @@
-# Supply Guardian: design v3.4
+# Supply Guardian: design v3.5
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** design only, no code yet.
+- **Status:** phase 0 in progress (tool setup); progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
-## What changed from v3.3
+## What changed from v3.4
 
 Earlier changes are in `CHANGELOG.md`.
 
 | Change | Section |
 |---|---|
-| One SBOM tool: Syft, writing native JSON and CycloneDX; no SPDX output; plugins refine from lockfiles; deps.dev stays off by default | 3 Task 1, 8, 13 D53 |
-| Everything the project uses or produces stays inside the workspace: tool binaries, caches (including uv's), clones, runs and results | 5, 8, 13 D54 |
-| `results/<NN>-<module>/` holds each module's end-to-end result: `summary.md` committed, `raw/` git-ignored | 5, 8, 13 D54 |
+| `core/http.py` refuses cross-host redirects by default; a caller may pass an explicit per-call redirect map (origin host to one allowed target host). Only `scripts/setup_tools.py` uses it, for GitHub release assets, which always redirect to `release-assets.githubusercontent.com`; the SHA-256 in `tools.lock` is still checked | 9, 13 D55 |
+| Sandbox images pinned by digest in `tools.lock`: `node:22-bookworm-slim` (npm) and `python:3.11-slim-bookworm` (Python), linux/amd64 | 9, 13 D56 |
+| Default agent provider and model: Groq, `llama-3.3-70b-versatile`; Gemini and DeepSeek stay selectable | 10, 13 D51 |
+| CLI uses `argparse` from the standard library; no CLI dependency | 5, 13 D1 |
+| `requirements.txt` exported from `uv.lock` (runtime pins, no hashes) for pip users; `uv.lock` stays the source | 5 |
 
 ---
 
@@ -375,6 +377,7 @@ A config-sweep fixture plants a hostile config for every tool and expects the pl
 supply-guardian/
 ├── pyproject.toml              # Python 3.11; pydantic, httpx, fastapi, uvicorn; dev: pytest, ruff, mypy (versions pinned)
 ├── uv.lock                     # exact dependency versions (uv)
+├── requirements.txt            # runtime pins (name==version), exported from uv.lock (`uv export`); for pip users
 ├── README.md                   # what it is, setup, run, honest support matrix (per ecosystem and per file)
 ├── .env.example                # key names only
 ├── config/guardian.toml        # weights, limits, allow-lists, PR switch, plugin settings
@@ -383,7 +386,7 @@ supply-guardian/
 ├── scripts/setup_tools.py      # downloads pinned tools, checks hashes
 │
 ├── guardian/
-│   ├── cli.py                  # run | step | approve | status | doctor | ui
+│   ├── cli.py                  # argparse: run | step | approve | status | doctor | ui
 │   ├── core/                   # SHARED, language-free
 │   │   ├── models.py           # all data shapes (pydantic)
 │   │   ├── base.py             # PackageType: the plugin interface AND generic behaviour
@@ -639,7 +642,7 @@ runs/<id>/
 ├── fetch/         registry archives by name, version and hash
 └── uv/            uv package cache (`[tool.uv] cache-dir` in pyproject.toml)
 
-results/<NN>-<module>/          one per module, NN in build order (01-tools, 06-s2-inventory, ...)
+results/<NN>-<module>/          one per module, NN in build order (01-tools, 07-s2-inventory, ...)
 ├── summary.md     command, target and commit, run id, tool versions, key counts, change vs the previous module (committed)
 └── raw/           copies of that module's outputs from runs/<id>/ (git-ignored)
 ```
@@ -659,6 +662,7 @@ results/<NN>-<module>/          one per module, NN in build order (01-tools, 06-
 - **The repo cannot configure its judges:** see design rule 9 for the per-tool table; a config-sweep fixture proves it.
 - **Network:**
   - All HTTP goes through `core/http.py`: allow-listed hosts, no cross-host redirects, size caps, timeouts.
+  - The one exception to "no cross-host redirects" is an explicit per-call redirect map (D55), used only by `scripts/setup_tools.py` for GitHub release assets; every downloaded binary is still checked against its SHA-256 in `tools.lock`.
   - Archives come only from the configured registry, checked against its published hashes. The lockfile's `resolved` URL is never fetched.
 - **Secrets:**
   - The Gitleaks report is read from stdout and reduced to allow-listed fields.
@@ -672,7 +676,7 @@ results/<NN>-<module>/          one per module, NN in build order (01-tools, 06-
   - `no-new-privileges`;
   - no Docker socket mounted;
   - memory, CPU and process limits;
-  - images pinned by digest in `tools.lock`;
+  - images pinned by digest in `tools.lock`: `node:22-bookworm-slim` for npm, `python:3.11-slim-bookworm` for Python (D56);
   - install has network with scripts off; tests have no network;
   - lockfile regeneration runs only here.
 - **`guardian doctor`:** checks that the Docker daemon runs, the user may use it, and the pinned images can be pulled. It fails fast with a clear message.
@@ -810,8 +814,8 @@ max_output_tokens = 1500
 temperature = 0
 parallel = 4
 replay_cache = true
-provider = "<groq | gemini | deepseek>"   # key from .env: GROQ_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY
-model = "<model id>"                      # pinned; recorded in every agent call
+provider = "groq"                         # groq | gemini | deepseek; key from .env: GROQ_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY
+model = "llama-3.3-70b-versatile"         # pinned; recorded in every agent call
 
 [sandbox]
 memory = "2g"
@@ -952,6 +956,8 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D52 | Analysis target | Given on the command line (git URL, zip or folder); nothing hardcoded in code, config defaults or tests; nodejs-goof pinned by commit for end-to-end checks; each module's result kept in `results/` (D54) | A built-in demo target | Works for any repo; end-to-end checks use a real vulnerable app | Results depend on the pinned commit and database date, both recorded | The test target stops being maintained |
 | D53 | SBOM tooling | Syft only, native JSON plus CycloneDX; plugins refine from lockfiles; deps.dev opt-in and off by default | Several SBOM tools; SPDX as well | One tool to pin, probe and test; CycloneDX meets the SBOM requirement; native JSON carries file locations | Syft's gaps (unpinned entries, shallow manifest-only graphs) stay visible as coverage gaps instead of being filled by a second tool | A required ecosystem has no Syft cataloger, or SPDX is required |
 | D54 | Where files live | Everything inside the workspace: tool binaries, caches (uv included), clones, runs, and `results/<NN>-<module>/` per module (`summary.md` committed, `raw/` ignored) | User-profile caches; results only in `runs/` | The project is self-contained and removable as one folder; each module's result is easy to find and compare | Disk use inside the repo folder | Disk use becomes a problem |
+| D55 | Redirects in `core/http.py` | No cross-host redirects by default; an explicit per-call redirect map (origin host to target host) for GitHub release assets in `scripts/setup_tools.py` only | Never follow; two explicit requests; plain urllib in the setup script | GitHub release downloads always redirect to `release-assets.githubusercontent.com`; one HTTP layer for all code; the pinned SHA-256 is the integrity check | One opt-in path to keep narrow (test proves the default refuses) | GitHub serves assets without a redirect |
+| D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work
 
