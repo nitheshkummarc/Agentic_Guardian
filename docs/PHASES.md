@@ -1,6 +1,6 @@
 # Phases: status, one prompt per phase, deferred items
 
-How the build is run: one phase per working session. Each phase starts from the prompt below in a new session, works module by module (`.claude/rules/workflow.md`), and ends with its "done when" checks (DESIGN.md section 12), a fast-forward of `main` and a status update here.
+How the build is run: one phase per working session. Each phase starts from the prompt below in a new session, works module by module on `main` (`.claude/rules/workflow.md`), and ends with its "done when" checks (DESIGN.md section 12) and a status update here.
 
 ## Status (2026-11-27)
 
@@ -24,7 +24,7 @@ Results folders continue in build order: 09 onwards (`results/<NN>-<module>/`).
 Continue building Supply Guardian in this workspace only (supply-guardian/).
 Read CLAUDE.md first (live status, next step, session tools), then .claude/rules/, then only the
 DESIGN.md sections this phase needs (map in .claude/rules/project.md).
-Check out the phase branch named in CLAUDE.md (create it from main if missing). Use only this
+Work on main (no phase branches unless the owner asks). Use only this
 repo's .venv through uv (full path to uv.exe in the Bash tool; unset VIRTUAL_ENV if it points
 elsewhere).
 For each module of the phase, in the CLAUDE.md modules table order, follow workflow.md fully:
@@ -39,7 +39,7 @@ message, no design version, no AI attribution, no push). Report one status line 
 Stop and ask only when: a check keeps failing after three focused attempts; a decision is not
 covered by DESIGN.md; something would deviate from DESIGN.md; an owner action is needed.
 At the end of the phase: run its "done when" checks into docs/verification/phase-<n>.md, update
-docs/PHASES.md status, fast-forward main locally, create the next phase branch, update CLAUDE.md
+docs/PHASES.md status, update CLAUDE.md
 for the next session, then stop.
 ```
 
