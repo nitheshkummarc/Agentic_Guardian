@@ -1,0 +1,71 @@
+# Design changelog
+
+## v3.4 (27 Nov 2026)
+
+Owner decisions before the build.
+
+| Area | Change |
+|---|---|
+| SBOM | Syft is the only SBOM tool: native JSON plus CycloneDX; SPDX output dropped; deps.dev off by default (D53) |
+| Layout | Everything stays inside the workspace: tool binaries, caches (uv included), clones, runs, results (D54) |
+| Results | `results/<NN>-<module>/` per module: `summary.md` committed, `raw/` git-ignored (D54); D52 points to it |
+
+## v3.3 (26 Nov 2026)
+
+Owner decisions before phase 0.
+
+| Area | Change |
+|---|---|
+| Stack | Python 3.11 (installed runtime) instead of 3.12; uv for environment and `uv.lock`; ruff and mypy as dev checks (D1) |
+| Approval | Minimal approval API (`api/app.py`, `api/routes_approval.py`) moves to phase 5 so design rule 6 holds from the first approval; the rest of the API stays in phase 7 (D50) |
+| Agents | Model providers Groq and Gemini, DeepSeek optional, behind `core/llm.py`; `[agents] provider` added; provider hosts added to `[http] allowed_hosts`; R12 records the provider (D51) |
+| Target | Analysis target only from the command line, nothing hardcoded; nodejs-goof pinned by commit for end-to-end checks; each module's result run kept (D52) |
+| Docs | `docs/CODEMAP.md`, `docs/BUGS.md`, `docs/verification/` added to the section 5 tree |
+| Phase 0 checks | Provider data-use terms and structured-output support added to section 17 |
+
+## v3.2 (26 Nov 2026)
+
+Two reviews of v3.1, every claim verified; decisions in `REVIEW_DECISIONS.md`.
+
+| Area | Change |
+|---|---|
+| Hostile config | Rule 9 covers every tool: OSV-Scanner `osv-scanner.toml` (overridden by our `--config`), Syft and Grype configs (empty working directory, HOME and XDG, our `-c`), Gitleaks, npm and pip config |
+| Validation | s6 installs the A2-approved lockfile as is with `npm ci`; it no longer regenerates it |
+| Approval | A1 approves plan intent; the set lockfile is built once for A2; per-plan lockfiles only for FAILED retries |
+| Secrets | Gitleaks report read from stdout; field allow-list (`Match`, `Message`, `Author`, `Email`, `Fragment` and `Secret` dropped); `.gitleaksignore` neutralised by scanning a no-checkout clone; own secret-severity map |
+| Agents | `triage_top_n` plus a bounded Challenger rule; at least 10 eval cases per agent and a hold-out set; turns and tool calls defined |
+| Structure | `core/registry.py` renamed `core/plugins.py`; `core/http.py` (httpx) added; sandbox hardening listed |
+| Data | Shared dated vulnerability-database cache instead of one per run |
+| Config | `[registries]`, `[plugin_settings.*]`, signal value tables split by meaning |
+| Plan | Phase 2 split; minimum complete project is phases 0 to 5 |
+| Docs | Reuse and prompt notes moved to private `notes/`; Chainguard link fixed; Task 6 Propose and Task 7 Report |
+
+## v3.1 (26 Nov 2026)
+
+**Fixes from the review of v3:**
+
+| # | Change |
+|---|---|
+| 1 | Gate A split into A1 (each plan) and A2 (the combined set's hash). A conflict is two plans changing the same package. |
+| 2 | Lockfile regeneration in the sandbox with repo registry config moved aside; `fetch.py` downloads from the configured registry and checks the registry's published integrity, never the lockfile's `resolved` URL |
+| 3 | Gitleaks masking covers `Secret`, `Match`, `Message`; vendor prefix only; copy-scan fallback for ignore files |
+| 4 | Supply-chain signals get their own scoring kind; config reshaped to `[score.kinds.*]` |
+| 5 | Install-command checks belong to plugins via `build_file_signals` |
+| 6 | s3 and s6 scan from local database copies |
+
+**Smaller edits:**
+- an explicit `s8_report` step;
+- `core/binaries.py` rename;
+- one owner per job for claims and masking;
+- `agents/guards.py`;
+- egress mask-and-continue;
+- optional build command;
+- Python v1 scoped to pinned requirements;
+- "accepted not affected" defined;
+- `example.invalid` fixture;
+- phase 0 added;
+- agents moved to phase 4.
+
+## v3
+
+Initial ecosystem-neutral design with plugin folders, four agents, rules R1 to R14, secrets detection and engineering decisions.

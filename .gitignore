@@ -1,0 +1,21 @@
+# Local only: private notes, assistant config, secrets
+notes/
+CLAUDE.md
+.claude/
+.env
+*.pdf
+
+# Run output, caches, downloaded tool binaries
+runs/
+results/**/raw/
+.cache/
+tools/bin/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
