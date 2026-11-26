@@ -1,0 +1,477 @@
+{
+  "db_day": "2026-11-27",
+  "db_sizes_bytes": {
+    "grype": 3648868642,
+    "osv": 284624041
+  },
+  "gitleaks": {
+    "hostile-config": {
+      "checked_out_files": [],
+      "clone_exit": 0,
+      "dir-checkout": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 3,
+        "rules": [
+          "aws-access-token",
+          "github-pat",
+          "npm-access-token"
+        ],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~1652 bytes (1.65 KB) in 14.5ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 3\u001b[0m\n"
+      },
+      "git-checkout": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 2,
+        "rules": [
+          "aws-access-token",
+          "npm-access-token"
+        ],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m2 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2312 bytes (2.31 KB) in 172ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 2\u001b[0m\n"
+      },
+      "git-honour-allow": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 2,
+        "rules": [
+          "github-pat",
+          "npm-access-token"
+        ],
+        "stderr": "0m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mUnknown SCM platform. Use --platform to include links in findings.\u001b[0m \u001b[36mhost=\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m2 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2312 bytes (2.31 KB) in 176ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 2\u001b[0m\n"
+      },
+      "git-no-config": {
+        "exit": 0,
+        "fields": [],
+        "findings": 0,
+        "rules": [],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m2 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2312 bytes (2.31 KB) in 40.6ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n"
+      },
+      "git-nocheckout": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 3,
+        "rules": [
+          "aws-access-token",
+          "github-pat",
+          "npm-access-token"
+        ],
+        "stderr": "0m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mUnknown SCM platform. Use --platform to include links in findings.\u001b[0m \u001b[36mhost=\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m2 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2312 bytes (2.31 KB) in 168ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 3\u001b[0m\n"
+      }
+    },
+    "npm-app": {
+      "checked_out_files": [],
+      "clone_exit": 0,
+      "dir-checkout": {
+        "exit": 0,
+        "fields": [],
+        "findings": 0,
+        "rules": [],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~312 bytes (312 bytes) in 1.57ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n"
+      },
+      "git-checkout": {
+        "exit": 0,
+        "fields": [],
+        "findings": 0,
+        "rules": [],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m1 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2010 bytes (2.01 KB) in 144ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n"
+      },
+      "git-honour-allow": {
+        "exit": 0,
+        "fields": [],
+        "findings": 0,
+        "rules": [],
+        "stderr": "0m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mUnknown SCM platform. Use --platform to include links in findings.\u001b[0m \u001b[36mhost=\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m1 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2010 bytes (2.01 KB) in 155ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n"
+      },
+      "git-no-config": {
+        "exit": 0,
+        "fields": [],
+        "findings": 0,
+        "rules": [],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m1 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2010 bytes (2.01 KB) in 153ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n"
+      },
+      "git-nocheckout": {
+        "exit": 0,
+        "fields": [],
+        "findings": 0,
+        "rules": [],
+        "stderr": "0m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mUnknown SCM platform. Use --platform to include links in findings.\u001b[0m \u001b[36mhost=\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m1 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~2010 bytes (2.01 KB) in 155ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mno leaks found\u001b[0m\n"
+      }
+    },
+    "planted-secrets": {
+      "checked_out_files": [],
+      "clone_exit": 0,
+      "dir-checkout": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 5,
+        "rules": [
+          "aws-access-token",
+          "github-pat",
+          "slack-bot-token"
+        ],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~643 bytes (643 bytes) in 10.6ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 5\u001b[0m\n"
+      },
+      "git-checkout": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 6,
+        "rules": [
+          "aws-access-token",
+          "github-pat",
+          "private-key",
+          "slack-bot-token"
+        ],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m3 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~1745 bytes (1.75 KB) in 169ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 6\u001b[0m\n"
+      },
+      "git-honour-allow": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 6,
+        "rules": [
+          "aws-access-token",
+          "github-pat",
+          "private-key",
+          "slack-bot-token"
+        ],
+        "stderr": "0m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mUnknown SCM platform. Use --platform to include links in findings.\u001b[0m \u001b[36mhost=\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m3 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~1745 bytes (1.75 KB) in 177ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 6\u001b[0m\n"
+      },
+      "git-no-config": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 6,
+        "rules": [
+          "aws-access-token",
+          "github-pat",
+          "private-key",
+          "slack-bot-token"
+        ],
+        "stderr": "\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m3 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~1745 bytes (1.75 KB) in 169ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 6\u001b[0m\n"
+      },
+      "git-nocheckout": {
+        "exit": 0,
+        "fields": [
+          "Author",
+          "Commit",
+          "Date",
+          "Description",
+          "Email",
+          "EndColumn",
+          "EndLine",
+          "Entropy",
+          "File",
+          "Fingerprint",
+          "Match",
+          "Message",
+          "RuleID",
+          "Secret",
+          "StartColumn",
+          "StartLine",
+          "SymlinkFile",
+          "Tags"
+        ],
+        "findings": 6,
+        "rules": [
+          "aws-access-token",
+          "github-pat",
+          "private-key",
+          "slack-bot-token"
+        ],
+        "stderr": "0m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mUnknown SCM platform. Use --platform to include links in findings.\u001b[0m \u001b[36mhost=\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m3 commits scanned.\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1mscanned ~1745 bytes (1.75 KB) in 170ms\u001b[0m\n\u001b[90m1:46AM\u001b[0m \u001b[33mWRN\u001b[0m \u001b[1mleaks found: 6\u001b[0m\n"
+      }
+    }
+  },
+  "grype": {
+    "go-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "hostile-config": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "maven-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "mixed-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "npm-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "planted-secrets": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "python-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "python-pyproject-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "unknown-lang": {
+      "exit": 0,
+      "stderr": ""
+    }
+  },
+  "grype_db": {
+    "status": {
+      "built": "2026-11-26T06:22:34Z",
+      "from": "https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-11-25T17:53:22Z_1795674154.tar.zst?checksum=sha256%3A2e9c096bc66d4a8b766ee2d228230440ecd34c5d59714fc92a334cb8567da2c2",
+      "path": "@@WORKSPACE@@\\.cache\\db\\2026-11-27\\grype\\6\\vulnerability.db",
+      "schemaVersion": "v6.1.10",
+      "valid": true
+    },
+    "update_exit": 0
+  },
+  "osv": {
+    "go-app": {
+      "exit": 1,
+      "stderr": "\nScanned @@FIXTURE@@\\go.mod file and found 2 packages\nEnd status: 17 dirs visited, 46 inodes visited, 1 Extract calls, 10.4909ms elapsed, 10.4909ms wall time\nLoaded Go local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Go/all.zip\nSkipping call analysis on Go code since Go is not installed.\n"
+    },
+    "hostile-config": {
+      "exit": 1,
+      "stderr": "tile-config\\requirements.txt file and found 1 package\nEnd status: 35 dirs visited, 91 inodes visited, 2 Extract calls, 13.0699ms elapsed, 13.0699ms wall time\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\n"
+    },
+    "hostile-config.gitignore": {
+      "exit": 128,
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 1 dirs visited, 1 inodes visited, 0 Extract calls, 1.9105ms elapsed, 1.9105ms wall time\nNo package sources found, --help for usage information.\n"
+    },
+    "hostile-config.repo-config": {
+      "exit": 0,
+      "stderr": "n filtered out because: hostile fixture\nPackage npm/lodash/4.17.4 has been filtered out because: hostile fixture\nFiltered 2 ignored package/s from the scan.\n@@FIXTURE@@\\osv-scanner.toml has unused ignores:\n - GHSA-jf85-cpcp-j695\n"
+    },
+    "maven-app": {
+      "exit": 1,
+      "stderr": "xml file and found 1 package\nEnd status: 16 dirs visited, 43 inodes visited, 1 Extract calls, 9.303ms elapsed, 9.303ms wall time\nWarning: enricher transitivedependency/pomxml may be risky when run on untrusted artifacts. Please ensure you trust the source code and artifacts.\nLoaded Maven local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Maven/all.zip\n"
+    },
+    "mixed-app": {
+      "exit": 1,
+      "stderr": "ixed-app\\web\\package-lock.json file and found 1 package\nEnd status: 28 dirs visited, 67 inodes visited, 2 Extract calls, 8.1164ms elapsed, 8.1164ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\n"
+    },
+    "npm-app": {
+      "exit": 1,
+      "stderr": "es\\npm-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\package-lock.json file and found 5 packages\nEnd status: 18 dirs visited, 49 inodes visited, 1 Extract calls, 8.3001ms elapsed, 8.3001ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\n"
+    },
+    "planted-secrets": {
+      "exit": 128,
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 39 dirs visited, 90 inodes visited, 0 Extract calls, 9.9055ms elapsed, 9.9055ms wall time\nNo package sources found, --help for usage information.\n"
+    },
+    "python-app": {
+      "exit": 1,
+      "stderr": "1.1\"\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\nError during extraction: (extracting as transitivedependency/requirements) failed resolution for @@FIXTURE@@/requirements.txt: resolution impossible:\nrequirements conflict: urllib3: \"==1.24.1,<1.24,>=1.21.1\"\n\n"
+    },
+    "python-pyproject-app": {
+      "exit": 128,
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 19 dirs visited, 49 inodes visited, 0 Extract calls, 8.0117ms elapsed, 8.0117ms wall time\nNo package sources found, --help for usage information.\n"
+    },
+    "unknown-lang": {
+      "exit": 128,
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 19 dirs visited, 49 inodes visited, 0 Extract calls, 4.9898ms elapsed, 4.9898ms wall time\nNo package sources found, --help for usage information.\n"
+    }
+  },
+  "osv_db": {
+    "download_exit": 1,
+    "stderr_tail": "Please ensure you trust the source code and artifacts.\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\nLoaded Go local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Go/all.zip\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\nLoaded Maven local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Maven/all.zip\nSkipping call analysis on Go code since Go is not installed.\n"
+  },
+  "syft": {
+    "go-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "hostile-config": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "maven-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "mixed-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "npm-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "planted-secrets": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "python-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "python-pyproject-app": {
+      "exit": 0,
+      "stderr": ""
+    },
+    "unknown-lang": {
+      "exit": 0,
+      "stderr": ""
+    }
+  },
+  "tools": {
+    "gitleaks": "8.30.1",
+    "grype": "0.122.1",
+    "osv-scanner": "2.7.1",
+    "syft": "1.57.2"
+  }
+}

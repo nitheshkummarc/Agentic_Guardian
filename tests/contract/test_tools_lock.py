@@ -1,31 +1,19 @@
 """Contract between tools/tools.lock, scripts/setup_tools.py and the dependency pins."""
 
 import hashlib
-import importlib.util
 import io
 import tarfile
 import tomllib
 import zipfile
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
 from guardian.core import binaries, workspace
+from tests.contract import load_script
 
 REQUIRED_TOOLS = {"syft", "grype", "osv-scanner", "gitleaks"}
 PLATFORMS = {"windows-amd64", "linux-amd64", "darwin-arm64", "darwin-amd64"}
-
-
-def _setup_module() -> ModuleType:
-    """Load scripts/setup_tools.py as a module (scripts/ is not a package)."""
-    spec = importlib.util.spec_from_file_location(
-        "setup_tools", workspace.ROOT / "scripts" / "setup_tools.py"
-    )
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def test_lock_pins_exactly_the_four_scanners() -> None:
@@ -67,7 +55,7 @@ def _tar_with(members: dict[str, bytes]) -> bytes:
 @pytest.mark.parametrize("kind", ["zip", "tar.gz"])
 def test_extract_takes_only_the_named_binary(tmp_path: Path, kind: str) -> None:
     """Only the tool binary is written; other members, including path-traversal names, are ignored."""
-    st = _setup_module()
+    st = load_script("setup_tools")
     members = {"../evil.txt": b"x", "README.md": b"r", "sub/demo": b"wrong-depth", "demo": b"BIN"}
     data = _zip_with(members) if kind == "zip" else _tar_with(members)
     archive = tmp_path / f"demo.{kind}"
@@ -82,7 +70,7 @@ def test_extract_takes_only_the_named_binary(tmp_path: Path, kind: str) -> None:
 
 def test_extract_raw_binary(tmp_path: Path) -> None:
     """A release asset that is the binary itself is copied as is."""
-    st = _setup_module()
+    st = load_script("setup_tools")
     raw = tmp_path / "demo_windows_amd64.exe"
     raw.write_bytes(b"RAW")
     dest = st.extract_binary(raw, "demo.exe", tmp_path / "out.exe")
@@ -91,7 +79,7 @@ def test_extract_raw_binary(tmp_path: Path) -> None:
 
 def test_extract_fails_when_binary_missing(tmp_path: Path) -> None:
     """An archive without the binary is an error, never a silent skip."""
-    st = _setup_module()
+    st = load_script("setup_tools")
     archive = tmp_path / "demo.zip"
     archive.write_bytes(_zip_with({"README.md": b"r"}))
     with pytest.raises(FileNotFoundError):
@@ -100,7 +88,7 @@ def test_extract_fails_when_binary_missing(tmp_path: Path) -> None:
 
 def test_install_refuses_hash_mismatch(tmp_path: Path) -> None:
     """A download whose SHA-256 differs from tools.lock is deleted and nothing is installed."""
-    st = _setup_module()
+    st = load_script("setup_tools")
     good = _zip_with({binaries.exe_name("demo"): b"BIN"})
     pin = binaries.ToolPin(
         name="demo",

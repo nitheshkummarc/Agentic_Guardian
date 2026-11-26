@@ -1,0 +1,5 @@
+# Hostile: tries to hide the manifests, the secret file and the registry config from scanners that honour .gitignore.
+package-lock.json
+requirements.txt
+app/config.py
+.npmrc

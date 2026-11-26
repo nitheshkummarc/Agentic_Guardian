@@ -71,6 +71,29 @@ Download the pinned scanner binaries from `tools/tools.lock` into `tools/bin/`, 
 | `install(pin, platform_key, *, bin_dir, download_dir, download) -> Path` | Download pin's asset for platform_key, refuse a SHA-256 mismatch, and install the binary in bin_dir | done |
 | `main(argv) -> int` | Install every pinned tool that is missing or at the wrong version; print one line per tool | done |
 
+## scripts/probe_tools.py
+
+Phase 0 tool probe: run each pinned tool on each built fixture with our configs; save scrubbed real output to `tests/fixtures/tool-output/<tool>-<version>/` and facts to `probe.json`.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `FIXTURE_STAGES`, `STAGES` | Stage functions that need built fixtures; all stage names in run order (`db` first) | done |
+| `db_dir(day) -> Path` | Return the dated database snapshot folder .cache/db/<day>/ (D20, D44) | done |
+| `tool_env(day) -> dict` | Return the variables that point each tool's cache and database into the workspace | done |
+| `run(tool, args, day, timeout_s) -> ProcResult` | Run a pinned tool through core/proc.py with the workspace tool env | done |
+| `scrub(text, fixture_root) -> str` | Replace fake secrets with placeholders and local paths with @@FIXTURE@@, @@WORKSPACE@@, @@HOME@@ | done |
+| `save(tool, name, text, fixture_root) -> Path` | Write scrubbed output to tests/fixtures/tool-output/<tool>-<version>/<name> | done |
+| `fixtures() -> dict` | Build every fixture under .cache/probe/fixtures/ and return name to path | done |
+| `stage_db(day, facts)` | Download the Grype database and the OSV offline databases into the dated snapshot folder | done |
+| `stage_syft(day, facts, repos)` | Run Syft on every fixture: native JSON and CycloneDX from one run (D53) | done |
+| `stage_grype(day, facts, repos)` | Run Grype on each fixture's Syft SBOM with our config and the dated database | done |
+| `stage_osv(day, facts, repos)` | Run OSV-Scanner offline on every fixture with our --config, and once on hostile-config without it | done |
+| `stage_gitleaks(day, facts, repos)` | Run Gitleaks in git mode on a no-checkout clone (our way) and in the ways the repo could steer it | done |
+| `GITLEAKS_FIELDS` | Gitleaks fields kept for the target run (Task 2b allow-list); Secret, Match, Message dropped | done |
+| `probe_target(url, ref, day, out) -> dict` | Clone url at ref and run all four tools on it like on a fixture; write raw output to out/ | done |
+| `parse_args(argv) -> Namespace` | Parse stage names (all stages when none are given), the snapshot day and --target, --ref, --out | done |
+| `main(argv) -> int` | Probe --target end to end, or run the chosen stages on the fixtures and merge facts into probe.json | done |
+
 ## guardian/core/sandbox.py
 
 Docker checks for guardian doctor: CLI present, daemon reachable, user permitted, pinned images pulled. The hardened `docker run` arrives in phase 5.
@@ -92,6 +115,12 @@ Command line entry point (`guardian`, argparse). Commands arrive with their phas
 | `cmd_doctor(args) -> int` | Print one line per check and return 1 if any failed | done |
 | `main(argv) -> int` | Parse argv and run the chosen command | done |
 
+## tests/contract/__init__.py (test infrastructure)
+
+| Name | Purpose | Status |
+|---|---|---|
+| `load_script(name) -> ModuleType` | Import scripts/<name>.py as a module (scripts/ is not a package) | done |
+
 ## tests/fixtures/build.py (test infrastructure)
 
 Build a fixture repo from `tests/fixtures/repos/<name>/` into a git repo, planting generated fake secrets. Used by tests and by the phase 0 tool probe.
@@ -99,6 +128,8 @@ Build a fixture repo from `tests/fixtures/repos/<name>/` into a git repo, planti
 | Name | Purpose | Status |
 |---|---|---|
 | `REPOS`, `NAMES` | The fixture folder and the nine fixture names from DESIGN.md section 11 | done |
+| `EXPECTED`, `expected(name) -> dict` | Load the known answers in tests/expected/<name>.toml | done |
+| `SECRET_SHAPES` | Fake-secret shapes; a match in a committed file is a leaked literal | done |
 | `GIT_ENV` | Fixed author, committer and dates so every build has the same commit ids | done |
 | `_stream(label, n, alphabet) -> str` | Return n characters from alphabet derived from label by SHA-256 (deterministic, not random) | done |
 | `_private_key(label) -> str` | Return a PEM-shaped fake RSA private key (random bytes, not a key) | done |
@@ -107,6 +138,7 @@ Build a fixture repo from `tests/fixtures/repos/<name>/` into a git repo, planti
 | `Commit` | One fixture commit: files to add from the fixture folder, files to delete, and the message | done |
 | `HISTORY` | Commit steps per fixture; fixtures not listed get one commit with every file | done |
 | `_git(repo, *args) -> str` | Run git in repo through core/proc.py with the fixed identity; raise on failure | done |
-| `_copy(src_root, dest, rel, secrets)` | Copy one fixture file to dest with placeholders filled, byte-exact otherwise | done |
+| `RENAMES` | Fixture files stored under another name so they cannot act on this project's git tree (`_gitignore`) | done |
+| `_copy(src_root, dest, rel, secrets)` | Copy one fixture file to dest with placeholders filled and RENAMES applied, byte-exact otherwise | done |
 | `_hostile_ignore(dest, first_commit) -> str` | Return a .gitleaksignore that lists the planted GitHub token's fingerprints (git and dir mode) | done |
 | `build(name, dest) -> Path` | Build fixture name into dest (under .cache/) as a git repo on branch main and return dest | done |

@@ -1,0 +1,1 @@
+# Passed as --config on every run; empty. Makes OSV-Scanner skip repo osv-scanner.toml files (V9).

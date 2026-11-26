@@ -29,6 +29,13 @@ uv run guardian doctor     # Python 3.11, git, the four pinned scanners, Docker 
 
 It prints one line per check and exits 1 if any check fails. Docker is needed from the sandbox step on (install Docker Desktop with WSL 2 on Windows, or Docker Engine); the sandbox images are pulled by digest from `tools/tools.lock`.
 
+Phase 0 tool probe (re-records the real output of each pinned tool on the test fixtures, and can run the four tools on any GitHub repo):
+
+```
+uv run python scripts/probe_tools.py                                  # all stages on the fixtures
+uv run python scripts/probe_tools.py --target <github url> --ref <commit>
+```
+
 Everything the project downloads or writes stays inside this folder: `tools/bin/`, `.cache/`, `runs/`, `results/`.
 
 ## Checks

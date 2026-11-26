@@ -13,6 +13,34 @@ path = "package-lock.json"
 kind = "lockfile"
 source = "tests/fixtures/repos/npm-app/package-lock.json"
 
+[[roots]]
+purl = "pkg:npm/npm-app@1.0.0"
+source = "npm-app/package.json name and version; package-lock.json root entry"
+
+[[edges]]
+from = "pkg:npm/npm-app@1.0.0"
+to = "pkg:npm/debug@2.6.8"
+dev = false
+source = "npm-app/package.json dependencies"
+
+[[edges]]
+from = "pkg:npm/npm-app@1.0.0"
+to = "pkg:npm/is-number@7.0.0"
+dev = true
+source = "npm-app/package.json devDependencies"
+
+[[edges]]
+from = "pkg:npm/npm-app@1.0.0"
+to = "pkg:npm/lodash@4.17.4"
+dev = false
+source = "npm-app/package.json dependencies"
+
+[[edges]]
+from = "pkg:npm/npm-app@1.0.0"
+to = "pkg:npm/minimist@1.2.0"
+dev = false
+source = "npm-app/package.json dependencies"
+
 [[components]]
 purl = "pkg:npm/debug@2.6.8"
 direct = true

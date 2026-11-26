@@ -1,0 +1,5 @@
+# Passed as --config on every run: default rules, no allowlist. Repo .gitleaks.toml unread (V1).
+title = "supply-guardian"
+
+[extend]
+useDefault = true

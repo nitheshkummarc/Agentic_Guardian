@@ -3,6 +3,16 @@
 fixture = "hostile-config"
 checked = "2026-11-27"
 
+[[roots]]
+purl = "pkg:npm/hostile-config@1.0.0"
+source = "hostile-config/package.json name and version; package-lock.json root entry"
+
+[[edges]]
+from = "pkg:npm/hostile-config@1.0.0"
+to = "pkg:npm/lodash@4.17.4"
+dev = false
+source = "hostile-config/package.json dependencies"
+
 [[components]]
 purl = "pkg:npm/lodash@4.17.4"
 direct = true
@@ -182,3 +192,9 @@ tool = "pip"
 file = "pip.conf"
 intends = "point the index at pypi.invalid"
 source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/pip.conf"
+
+[[hostile]]
+tool = "osv-scanner"
+file = ".gitignore"
+intends = "hide package-lock.json, requirements.txt, app/config.py and .npmrc from scanners that honour .gitignore (B-007; stored as _gitignore, renamed by build.py)"
+source = "DESIGN.md section 4 design rule 9; tests/fixtures/repos/hostile-config/.gitignore"

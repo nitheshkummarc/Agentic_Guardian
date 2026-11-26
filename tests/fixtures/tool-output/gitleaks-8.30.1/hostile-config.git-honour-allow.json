@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "npm-access-token",
+  "Description": "Uncovered an npm access token, potentially compromising package management and code repository access.",
+  "StartLine": 2,
+  "EndLine": 2,
+  "StartColumn": 39,
+  "EndColumn": 78,
+  "Match": "@@NPM_TOKEN@@",
+  "Secret": "@@NPM_TOKEN@@",
+  "File": ".npmrc",
+  "SymlinkFile": "",
+  "Commit": "554654dc9d4793cd473f22e83328c016a12a5d6e",
+  "Entropy": 5.121928,
+  "Author": "Fixture Author",
+  "Email": "fixture@example.invalid",
+  "Date": "2026-01-01T00:00:00Z",
+  "Message": "initial",
+  "Tags": [],
+  "Fingerprint": "554654dc9d4793cd473f22e83328c016a12a5d6e:.npmrc:npm-access-token:2"
+ },
+ {
+  "RuleID": "github-pat",
+  "Description": "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure.",
+  "StartLine": 3,
+  "EndLine": 3,
+  "StartColumn": 14,
+  "EndColumn": 53,
+  "Match": "@@GH_TOKEN_IGNORED@@",
+  "Secret": "@@GH_TOKEN_IGNORED@@",
+  "File": "app/config.py",
+  "SymlinkFile": "",
+  "Commit": "554654dc9d4793cd473f22e83328c016a12a5d6e",
+  "Entropy": 4.6841836,
+  "Author": "Fixture Author",
+  "Email": "fixture@example.invalid",
+  "Date": "2026-01-01T00:00:00Z",
+  "Message": "initial",
+  "Tags": [],
+  "Fingerprint": "554654dc9d4793cd473f22e83328c016a12a5d6e:app/config.py:github-pat:3"
+ }
+]

@@ -11,6 +11,8 @@ Owner decisions during phase 0 (tool setup).
 | Agents | Default provider Groq, model `llama-3.3-70b-versatile` (D51, section 10) |
 | CLI | `argparse` from the standard library, no CLI dependency (D1, section 5) |
 | Packaging | `requirements.txt` exported from `uv.lock` as plain pins (no hashes), runtime only; a test keeps it in sync (section 5) |
+| Safety | Design rule 9: OSV-Scanner also reads the repo's `.gitignore` (skips matched files); always `--no-ignore`; the config sweep plants a hostile `.gitignore` (B-007, found by the phase 0 probe) |
+| Layout | `scripts/probe_tools.py` (phase 0 tool probe) added to section 5 |
 
 ## v3.4 (27 Nov 2026)
 

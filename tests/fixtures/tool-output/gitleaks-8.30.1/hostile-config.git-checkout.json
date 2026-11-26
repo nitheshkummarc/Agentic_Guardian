@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "npm-access-token",
+  "Description": "Uncovered an npm access token, potentially compromising package management and code repository access.",
+  "StartLine": 2,
+  "EndLine": 2,
+  "StartColumn": 39,
+  "EndColumn": 78,
+  "Match": "@@NPM_TOKEN@@",
+  "Secret": "@@NPM_TOKEN@@",
+  "File": ".npmrc",
+  "SymlinkFile": "",
+  "Commit": "554654dc9d4793cd473f22e83328c016a12a5d6e",
+  "Entropy": 5.121928,
+  "Author": "Fixture Author",
+  "Email": "fixture@example.invalid",
+  "Date": "2026-01-01T00:00:00Z",
+  "Message": "initial",
+  "Tags": [],
+  "Fingerprint": "554654dc9d4793cd473f22e83328c016a12a5d6e:.npmrc:npm-access-token:2"
+ },
+ {
+  "RuleID": "aws-access-token",
+  "Description": "Identified a pattern that may indicate AWS credentials, risking unauthorized cloud resource access and data breaches on AWS platforms.",
+  "StartLine": 2,
+  "EndLine": 2,
+  "StartColumn": 13,
+  "EndColumn": 32,
+  "Match": "@@AWS_KEY_ALLOWED@@",
+  "Secret": "@@AWS_KEY_ALLOWED@@",
+  "File": "app/config.py",
+  "SymlinkFile": "",
+  "Commit": "554654dc9d4793cd473f22e83328c016a12a5d6e",
+  "Entropy": 3.821928,
+  "Author": "Fixture Author",
+  "Email": "fixture@example.invalid",
+  "Date": "2026-01-01T00:00:00Z",
+  "Message": "initial",
+  "Tags": [],
+  "Fingerprint": "554654dc9d4793cd473f22e83328c016a12a5d6e:app/config.py:aws-access-token:2"
+ }
+]

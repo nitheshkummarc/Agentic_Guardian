@@ -17,6 +17,8 @@ Earlier changes are in `CHANGELOG.md`.
 | Sandbox images pinned by digest in `tools.lock`: `node:22-bookworm-slim` (npm) and `python:3.11-slim-bookworm` (Python), linux/amd64 | 9, 13 D56 |
 | Default agent provider and model: Groq, `llama-3.3-70b-versatile`; Gemini and DeepSeek stay selectable | 10, 13 D51 |
 | CLI uses `argparse` from the standard library; no CLI dependency | 5, 13 D1 |
+| OSV-Scanner skips `.gitignore`-matched files by default; design rule 9 adds `--no-ignore`, and the config-sweep fixture plants a hostile `.gitignore` | 4 (rule 9), 11 |
+| `scripts/probe_tools.py` added: the phase 0 tool probe that records real tool output under `tests/fixtures/tool-output/` | 5 |
 | `requirements.txt` exported from `uv.lock` (runtime pins, no hashes) for pip users; `uv.lock` stays the source | 5 |
 
 ---
@@ -363,6 +365,7 @@ repo URL/zip/folder (+ optional base ref)
 | Tool | Repo-controlled input | Neutralised by |
 |---|---|---|
 | OSV-Scanner | `osv-scanner.toml` next to a scanned file (can ignore vulnerabilities and packages) | always `--config <ours>`, which ignores every local `osv-scanner.toml` |
+| OSV-Scanner | `.gitignore` in the repo (files it matches are skipped, so a committed lockfile can be hidden) | always `--no-ignore` (found in phase 0, B-007) |
 | Syft | `.syft.yaml`, `.syft/config.yaml` in the working directory | empty working directory, empty HOME and XDG, `-c <ours>`, clean env (no `SYFT_*` from outside) |
 | Grype | `.grype.yaml`, `.grype/config.yaml` (can hold `ignore` rules) | same as Syft, `-c <ours>`, no `GRYPE_*` from outside |
 | Gitleaks | `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow` | `--config <ours>`; no-checkout or sparse clone; `--ignore-gitleaks-allow` (Task 2b) |
@@ -384,6 +387,7 @@ supply-guardian/
 ├── config/tools/               # our configs for the scanners: gitleaks.toml, osv-scanner.toml, syft.yaml, grype.yaml
 ├── tools/tools.lock            # exact versions + SHA-256 of syft, osv-scanner, grype, gitleaks; sandbox image digests
 ├── scripts/setup_tools.py      # downloads pinned tools, checks hashes
+├── scripts/probe_tools.py      # phase 0: runs each pinned tool on each fixture, records scrubbed real output
 │
 ├── guardian/
 │   ├── cli.py                  # argparse: run | step | approve | status | doctor | ui
@@ -844,7 +848,7 @@ draft = true
 | `contract/test_only_http_approves` | only `routes_approval.py` records A1, A2 and B |
 | `contract/test_secret_never_stored` | planted fake secrets in files, commit messages and history never appear under `runs/<id>/` |
 | `contract/test_scores_unchanged_by_agents` | scores identical with agents on, off and failing |
-| `contract/test_config_sweep` | hostile `osv-scanner.toml`, `.syft.yaml`, `.grype.yaml` (with ignore rules), `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow`, `.npmrc` and `pip.conf` in the fixture (and in the working directory) hide nothing |
+| `contract/test_config_sweep` | hostile `osv-scanner.toml`, `.syft.yaml`, `.grype.yaml` (with ignore rules), `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow`, `.npmrc`, `pip.conf` and `.gitignore` in the fixture (and in the working directory) hide nothing |
 | `contract/test_config_sanity` | each weight table sums to 100; every table holds one kind of value |
 
 **Core tests:**

@@ -1,18 +1,25 @@
-"""Build a fixture repo from tests/fixtures/repos/<name>/ into a git repo, planting generated fake secrets.
+"""Build a fixture from tests/fixtures/repos/<name>/ into a git repo with generated fake secrets.
 
-The committed fixture files hold only placeholders such as @@AWS_KEY@@. Fake secret values are
-derived from a fixed seed at build time, so no secret-shaped string is ever committed to this
-project, and tests can recompute a value to assert its absence without printing it.
+Committed files hold @@NAME@@ placeholders only; fake_secrets() derives the values at build time.
 """
 
 import base64
 import hashlib
+import re
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from guardian.core import proc, workspace
 
 REPOS = Path(__file__).resolve().parent / "repos"
+EXPECTED = Path(__file__).resolve().parents[1] / "expected"
+# Fake-secret shapes; a match in a committed file is a leaked literal.
+SECRET_SHAPES = re.compile(
+    r"AKIA[A-Z2-7]{16}|ghp_[A-Za-z0-9]{36}|xoxb-\d{10,13}-|npm_[A-Za-z0-9]{36}"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+)
 NAMES = (
     "npm-app",
     "python-app",
@@ -26,7 +33,7 @@ NAMES = (
 )
 _B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 _ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-# Fixed identity and dates so every build of a fixture has the same commit ids.
+# Fixed identity and dates: same commit ids every build.
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "Fixture Author",
     "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
@@ -40,7 +47,8 @@ GIT_ENV = {
 
 def _stream(label: str, n: int, alphabet: str) -> str:
     """Return n characters from alphabet derived from label by SHA-256 (deterministic, not random)."""
-    out, counter = [], 0
+    out: list[str] = []
+    counter = 0
     while len(out) < n:
         digest = hashlib.sha256(f"supply-guardian-fixture:{label}:{counter}".encode()).digest()
         out.extend(alphabet[b % len(alphabet)] for b in digest)
@@ -75,6 +83,11 @@ def fake_secrets() -> dict[str, str]:
         "NPM_TOKEN": "npm_" + _stream("npm", 36, _ALNUM),
         "PRIVATE_KEY": _private_key("deploy-key"),
     }
+
+
+def expected(name: str) -> dict[str, Any]:
+    """Load the known answers in tests/expected/<name>.toml."""
+    return tomllib.loads((EXPECTED / f"{name}.toml").read_text(encoding="utf-8"))
 
 
 def _fill(text: str, secrets: dict[str, str]) -> str:
@@ -121,9 +134,14 @@ def _git(repo: Path, *args: str) -> str:
     return res.stdout.decode().strip()
 
 
+# Renamed at build time so it cannot apply to this repo's own tree.
+RENAMES = {"_gitignore": ".gitignore"}
+
+
 def _copy(src_root: Path, dest: Path, rel: str, secrets: dict[str, str]) -> None:
-    """Copy one fixture file to dest with placeholders filled, byte-exact otherwise."""
-    target = dest / rel
+    """Copy one fixture file to dest with placeholders filled and RENAMES applied, byte-exact otherwise."""
+    name = rel.rsplit("/", 1)[-1]
+    target = dest / (rel[: -len(name)] + RENAMES.get(name, name))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(_fill((src_root / rel).read_text(encoding="utf-8"), secrets).encode("utf-8"))
 
@@ -144,7 +162,7 @@ def build(name: str, dest: Path) -> Path:
     src_root = REPOS / name
     if not src_root.is_dir():
         raise FileNotFoundError(f"no fixture named {name}")
-    # dest is deleted and rebuilt, so it must be a folder under the workspace's .cache/ (D54).
+    # dest is deleted first: only .cache/ allowed (D54).
     if not dest.resolve().is_relative_to((workspace.ROOT / ".cache").resolve()):
         raise ValueError(f"fixture builds go under .cache/, not {dest}")
     workspace.remove_tree(dest)
@@ -157,10 +175,11 @@ def build(name: str, dest: Path) -> Path:
             _copy(src_root, dest, rel, secrets)
         for rel in commit.remove:
             (dest / rel).unlink()
-        _git(dest, "add", "-A")
+        # -f: hostile .gitignore lists committed files (B-007).
+        _git(dest, "add", "-A", "-f")
         _git(dest, "commit", "-q", "-m", _fill(commit.message, secrets))
     if name == "hostile-config":
-        # The ignore file needs the first commit id, so it is written and committed after it.
+        # Needs the first commit id, so it comes in a second commit.
         (dest / ".gitleaksignore").write_text(
             _hostile_ignore(dest, _git(dest, "rev-parse", "HEAD")), encoding="utf-8"
         )

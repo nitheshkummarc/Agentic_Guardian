@@ -181,3 +181,64 @@ Contents: nine fixture repos in `tests/fixtures/repos/` (37 files), the builder 
 ### End-to-end result
 
 No command takes a repository yet. `results/03-fixtures/summary.md`.
+
+## Module: tool probe (2026-11-27)
+
+Contents: `config/tools/` (syft.yaml, grype.yaml, osv-scanner.toml, gitleaks.toml), `scripts/probe_tools.py`, recorded output in `tests/fixtures/tool-output/<tool>-<version>/` and `probe.json`, `tests/contract/test_tool_output.py`, `docs/SAFETY.md`, hostile `.gitignore` in `hostile-config` (stored as `_gitignore`), shared test helpers (`build.expected`, `build.SECRET_SHAPES`, `tests.contract.load_script`), mypy over `scripts/` and the fixture builder.
+
+### Commands
+
+```
+uv run python scripts/probe_tools.py            # stages db, syft, grype, osv, gitleaks on all 9 fixtures
+uv run python scripts/probe_tools.py gitleaks   # one stage
+uv run python scripts/probe_tools.py --target <github url> --ref <commit> --out results/04-tool-probe/raw
+```
+
+Databases (2026-11-27): Grype v6.1.10 built 2026-11-26T06:22:34Z, 3.65 GB; OSV offline npm 212 MB, PyPI 37 MB, Go 13 MB, Maven 10 MB. Both in `.cache/db/2026-11-27/`.
+
+### Phase 0 "done when"
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| Every section 17 item answered in `docs/SAFETY.md` | 14 rows answered or marked with the phase that answers them | 10 answered from the probe and public pages; `npm ci` mismatch and `.npmrc` relock need Docker (phase 5); structured output per provider is phase 4 by the table itself; all marked `open` with phase | PASS (items needing Docker or live models are open by design) |
+| Config sweep: each tool ignores repo config | planted findings found on `hostile-config` with our config; repo config shown to hide them | Syft: lodash and requests found despite `.syft.yaml` exclude-all. Grype: `GHSA-jf85-cpcp-j695` found; with the repo's `.grype.yaml` it is hidden. OSV-Scanner: lodash and requests found; repo `osv-scanner.toml` hides both (exit 0); repo `.gitignore` hides every manifest without `--no-ignore` (exit 128, B-007). Gitleaks: 3 of 3 secrets found; repo `.gitleaks.toml` hides all, `.gitleaksignore` hides the token, `gitleaks:allow` hides the AWS key | PASS |
+| Each output checked against `tests/expected/` | every expected component, edge and advisory reported, nothing unexplained | all match except named tool gaps: Syft does not read PEP 621 `pyproject.toml`; no dev root edge from Syft; OSV-Scanner invents `flask 2.0` (B-009) | PASS (gaps recorded and tested) |
+
+### Tests
+
+`uv run pytest`: 101 passed. New: `tests/contract/test_tool_output.py` (inventory, edges, advisories per scanner, config sweep per tool, no secret or local path in output, OSV gaps, probe arguments).
+
+### Break-to-prove
+
+| Mutation | Test | Result |
+|---|---|---|
+| known Syft gap removed from the list | `test_syft_inventory_matches_known_answers` | fails (good) |
+| known missing dev edge removed | `test_syft_edges_match_known_answers` | fails (good) |
+| expected root purl changed | `test_syft_inventory_matches_known_answers` | fails (good) |
+| extra artifact added to Syft output | `test_syft_inventory_matches_known_answers` | fails (good) |
+| expected advisory id changed (CVE alias kept) | `test_both_scanners_report_every_expected_advisory` | first passed (B-010); after the fix, fails (good) |
+| lodash advisory removed from Grype output | `test_grype_ignores_hostile_repo_config_and_the_threat_is_real` | fails (good) |
+| lodash renamed in OSV output | `test_osv_ignores_hostile_repo_config_and_the_threat_is_real` | fails (good) |
+| repo `.gitignore` shown not to hide | `test_osv_no_ignore_defeats_hostile_gitignore` | fails (good) |
+| invented version changed | `test_osv_invents_a_version_for_an_unpinned_requirement` | fails (good) |
+| token rule renamed in Gitleaks output | `test_gitleaks_our_way_finds_every_planted_secret_in_hostile_config` | fails (good) |
+| history-only key rule renamed | `test_gitleaks_finds_planted_secrets_in_history` | fails (good) |
+| `.gitleaksignore` shown not to hide the token | `test_gitleaks_repo_controls_would_hide_secrets` | fails (good) |
+| AWS-shaped string added to CycloneDX output | `test_no_secret_or_local_path_in_recorded_output` | fails (good) |
+| old `probe.json` with a drive-less local path | `test_no_secret_or_local_path_in_recorded_output` | fails (good, B-012) |
+| default stages dropped | `test_probe_runs_every_stage_by_default` | fails (good) |
+
+### Static checks
+
+`uv run ruff check`: passed. `uv run ruff format --check`: passed. `uv run mypy`: no issues in 11 source files (`guardian/`, `scripts/`, `tests/fixtures/build.py`).
+
+### Review and cleanup
+
+- Bugs found and fixed in this module: B-007 (OSV `.gitignore`), B-008 (argparse on 3.11), B-010 (weak advisory test), B-011 (made-up output file), B-012 (local path leak). B-009 is open for phase 2a.
+- Dead and duplicate code: `globals()` stage lookup replaced by a typed table; duplicate `expected()` helper, script loader and secret-shape regex merged into one place each. AST scan: no duplicate function bodies.
+- Leakage: our Gitleaks over the full git history and all 141 files to be committed: 0 findings. Text scan for local paths, user names, private-notes terms and e-mail addresses: one leak (B-012), fixed; remaining e-mail addresses are public advisory contacts inside vulnerability records.
+- Comments shortened to the "Concise and specific" rule.
+
+### End-to-end result
+
+`results/04-tool-probe/summary.md`: nodejs-goof at the pinned commit, 55 s. Syft 1,067 components (981 unique npm name@version = 980 lockfile entries + root); Grype and OSV-Scanner both report the same 229 advisory ids (0 one-sided); Gitleaks 0 findings by three routes. Exit codes: syft 0, grype 0, osv 1 (advisories found), gitleaks 0.

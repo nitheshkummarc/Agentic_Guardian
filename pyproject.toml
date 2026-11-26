@@ -45,7 +45,7 @@ ignore = ["S603", "S607"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["guardian"]
+files = ["guardian", "scripts", "tests/fixtures/build.py"]
 
 [dependency-groups]
 dev = [

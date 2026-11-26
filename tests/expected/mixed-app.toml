@@ -18,6 +18,16 @@ path = "api/requirements.txt"
 kind = "manifest"
 source = "tests/fixtures/repos/mixed-app/api/requirements.txt"
 
+[[roots]]
+purl = "pkg:npm/mixed-app@1.0.0"
+source = "mixed-app/web/package.json name and version; package-lock.json root entry"
+
+[[edges]]
+from = "pkg:npm/mixed-app@1.0.0"
+to = "pkg:npm/lodash@4.17.4"
+dev = false
+source = "mixed-app/web/package.json dependencies"
+
 [[components]]
 purl = "pkg:npm/lodash@4.17.4"
 direct = true
@@ -83,6 +93,94 @@ source = "https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg (OSV API query for l
 purl = "pkg:pypi/urllib3@1.24.1"
 direct = true
 source = "mixed-app/api/requirements.txt line 1"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-2xpw-w6gg-jr37"
+aliases = ["CVE-2025-66471"]
+source = "https://osv.dev/vulnerability/GHSA-2xpw-w6gg-jr37 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-34jh-p97f-mpxf"
+aliases = ["CVE-2024-37891"]
+source = "https://osv.dev/vulnerability/GHSA-34jh-p97f-mpxf (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-38jv-5279-wg99"
+aliases = ["CVE-2026-21441"]
+source = "https://osv.dev/vulnerability/GHSA-38jv-5279-wg99 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-g4mx-q9vg-27p4"
+aliases = ["CVE-2023-45803"]
+source = "https://osv.dev/vulnerability/GHSA-g4mx-q9vg-27p4 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-gm62-xv2j-4w53"
+aliases = ["CVE-2025-66418"]
+source = "https://osv.dev/vulnerability/GHSA-gm62-xv2j-4w53 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-gwvm-45gx-3cf8"
+aliases = ["CVE-2018-25091"]
+source = "https://osv.dev/vulnerability/GHSA-gwvm-45gx-3cf8 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-mh33-7rrq-662w"
+aliases = ["CVE-2019-11324"]
+source = "https://osv.dev/vulnerability/GHSA-mh33-7rrq-662w (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-pq67-6m6q-mj2v"
+aliases = ["CVE-2025-50181"]
+source = "https://osv.dev/vulnerability/GHSA-pq67-6m6q-mj2v (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-qccp-gfcp-xxvc"
+aliases = ["CVE-2026-44431"]
+source = "https://osv.dev/vulnerability/GHSA-qccp-gfcp-xxvc (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-r64q-w8jr-g9qp"
+aliases = ["CVE-2019-11236"]
+source = "https://osv.dev/vulnerability/GHSA-r64q-w8jr-g9qp (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-v845-jxx5-vc9f"
+aliases = ["CVE-2023-43804"]
+source = "https://osv.dev/vulnerability/GHSA-v845-jxx5-vc9f (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-vxq7-64xx-v4gw"
+aliases = ["CVE-2026-97689"]
+source = "https://osv.dev/vulnerability/GHSA-vxq7-64xx-v4gw (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[vulns]]
+purl = "pkg:pypi/urllib3@1.24.1"
+id = "GHSA-wqvq-5m8c-6g24"
+aliases = ["CVE-2020-26137"]
+source = "https://osv.dev/vulnerability/GHSA-wqvq-5m8c-6g24 (OSV API query for urllib3 1.24.1, 2026-11-27)"
+
+[[components]]
+purl = "pkg:github/actions/checkout@v4"
+direct = true
+source = "mixed-app/.github/workflows/ci.yml line 7 (uses:)"
+
+[[components]]
+purl = "pkg:github/example-org/deploy-action@v1"
+direct = true
+source = "mixed-app/.github/workflows/ci.yml line 8 (uses:)"
 
 [[signals]]
 file = "Dockerfile"

@@ -1,0 +1,6 @@
+# Passed as -c on every run (design rule 9). Cache path comes from SYFT_CACHE_DIR.
+check-for-app-update: false
+javascript:
+  include-dev-dependencies: true
+  search-remote-licenses: false
+exclude: []

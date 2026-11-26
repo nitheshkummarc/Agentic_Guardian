@@ -12,6 +12,15 @@ source = "tests/fixtures/repos/maven-app/pom.xml"
 purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
 source = "maven-app/pom.xml line 10; direct stays unknown where Syft cannot tell (DESIGN.md section 3 Task 1)"
 
+[[roots]]
+purl = "pkg:maven/invalid.example/maven-app@1.0.0"
+source = "maven-app/pom.xml groupId, artifactId, version"
+
+[[edges]]
+from = "pkg:maven/invalid.example/maven-app@1.0.0"
+to = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+source = "maven-app/pom.xml line 8 (dependencies/dependency)"
+
 [[vulns]]
 purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
 id = "GHSA-3pxv-7cmr-fjr4"

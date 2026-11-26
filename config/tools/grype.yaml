@@ -1,0 +1,9 @@
+# Passed as -c on every run (design rule 9). DB path comes from GRYPE_DB_CACHE_DIR (D20, D44).
+check-for-app-update: false
+ignore: []
+exclude: []
+db:
+  auto-update: false
+  require-update-check: false
+  # Age is checked against [scanners] db_max_age_days instead.
+  validate-age: false

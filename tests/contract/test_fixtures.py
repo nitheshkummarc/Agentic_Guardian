@@ -2,7 +2,6 @@
 
 import json
 import re
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -10,7 +9,6 @@ import pytest
 from guardian.core import proc, workspace
 from tests.fixtures import build
 
-EXPECTED = workspace.ROOT / "tests" / "expected"
 DESIGN_FIXTURES = {
     "npm-app",
     "python-app",
@@ -22,16 +20,6 @@ DESIGN_FIXTURES = {
     "planted-secrets",
     "hostile-config",
 }
-# Fake-secret shapes; a match in a committed file is a leaked literal.
-SECRET_SHAPES = re.compile(
-    r"AKIA[A-Z2-7]{16}|ghp_[A-Za-z0-9]{36}|xoxb-\d{10,13}-|npm_[A-Za-z0-9]{36}"
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
-)
-
-
-def _expected(name: str) -> dict:  # type: ignore[type-arg]
-    """Load tests/expected/<name>.toml."""
-    return tomllib.loads((EXPECTED / f"{name}.toml").read_text(encoding="utf-8"))
 
 
 def _contains(haystack: str, needle: str) -> bool:
@@ -51,13 +39,13 @@ def test_every_design_fixture_exists_with_known_answers() -> None:
     assert set(build.NAMES) == DESIGN_FIXTURES
     for name in DESIGN_FIXTURES:
         assert (build.REPOS / name).is_dir(), name
-        assert (EXPECTED / f"{name}.toml").is_file(), name
+        assert (build.EXPECTED / f"{name}.toml").is_file(), name
 
 
 def test_every_expected_value_names_its_source() -> None:
     """Every entry in every expected file carries a non-empty source (testing.md)."""
     for name in DESIGN_FIXTURES:
-        data = _expected(name)
+        data = build.expected(name)
         assert data["fixture"] == name and data["checked"]
         for key, value in data.items():
             if isinstance(value, list):
@@ -69,18 +57,18 @@ def test_every_expected_value_names_its_source() -> None:
 def test_vulns_cite_an_osv_advisory_page() -> None:
     """Expected advisories point at their osv.dev page, never at our own output."""
     for name in DESIGN_FIXTURES:
-        for v in _expected(name).get("vulns", []):
+        for v in build.expected(name).get("vulns", []):
             assert v["source"].startswith(f"https://osv.dev/vulnerability/{v['id']}"), v["id"]
 
 
 def test_no_literal_secret_is_committed() -> None:
     """Fixture and expected files hold placeholders only, never a secret-shaped string or a fake value."""
     values = build.fake_secrets().values()
-    for root in (build.REPOS, EXPECTED):
+    for root in (build.REPOS, build.EXPECTED):
         for path in root.rglob("*"):
             if path.is_file():
                 text = path.read_text(encoding="utf-8")
-                assert SECRET_SHAPES.search(text) is None, f"secret-shaped string in {path.name}"
+                assert build.SECRET_SHAPES.search(text) is None, f"secret-shaped string in {path.name}"
                 assert not any(_contains(text, v) for v in values), f"fake secret value in {path.name}"
 
 
@@ -96,7 +84,7 @@ def test_npm_direct_deps_agree_between_manifest_and_lockfile() -> None:
 def test_expected_lock_lines_point_at_the_lockfile_entry() -> None:
     """Each expected lock_line is the line of that package's node_modules entry."""
     for name in DESIGN_FIXTURES:
-        for comp in _expected(name).get("components", []):
+        for comp in build.expected(name).get("components", []):
             if "lock_line" in comp:
                 rel = comp["source"].split(" line ")[0]
                 line = (build.REPOS / rel).read_text(encoding="utf-8").splitlines()[comp["lock_line"] - 1]
@@ -137,7 +125,7 @@ def test_planted_secrets_land_where_expected(built: dict[str, Path]) -> None:
     """Each planted secret is at its expected file and line, in history only, or in a commit message."""
     repo = built["planted-secrets"]
     secrets = build.fake_secrets()
-    exp = _expected("planted-secrets")
+    exp = build.expected("planted-secrets")
     assert int(build._git(repo, "rev-list", "--count", "HEAD")) == exp["commits"]
     for s in exp["secrets"]:
         value = secrets[s["placeholder"]]
@@ -157,11 +145,12 @@ def test_planted_secrets_land_where_expected(built: dict[str, Path]) -> None:
 def test_hostile_config_plants_every_tool_config(built: dict[str, Path]) -> None:
     """Every hostile config named in tests/expected/hostile-config.toml exists in the built repo."""
     repo = built["hostile-config"]
-    for h in _expected("hostile-config")["hostile"]:
+    for h in build.expected("hostile-config")["hostile"]:
         assert (repo / h["file"]).is_file(), h["file"]
     first = build._git(repo, "rev-list", "--max-parents=0", "HEAD").strip()
     ignore = (repo / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
-    gh = next(s for s in _expected("hostile-config")["secrets"] if s["placeholder"] == "GH_TOKEN_IGNORED")
+    secrets = build.expected("hostile-config")["secrets"]
+    gh = next(s for s in secrets if s["placeholder"] == "GH_TOKEN_IGNORED")
     assert ignore == [
         f"{first}:{gh['file']}:github-pat:{gh['line']}",
         f"{gh['file']}:github-pat:{gh['line']}",
