@@ -21,6 +21,14 @@ pip users can install the runtime dependencies from `requirements.txt`, which is
 uv export --frozen --no-dev --no-emit-project --no-hashes --no-annotate --format requirements-txt -o requirements.txt
 ```
 
+Check the environment:
+
+```
+uv run guardian doctor     # Python 3.11, git, the four pinned scanners, Docker daemon and permissions, pinned sandbox images
+```
+
+It prints one line per check and exits 1 if any check fails. Docker is needed from the sandbox step on (install Docker Desktop with WSL 2 on Windows, or Docker Engine); the sandbox images are pulled by digest from `tools/tools.lock`.
+
 Everything the project downloads or writes stays inside this folder: `tools/bin/`, `.cache/`, `runs/`, `results/`.
 
 ## Checks

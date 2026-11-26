@@ -27,6 +27,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-001 | fixed | 0 | tools | GitHub release downloads always redirect to another host, which the design forbade |
 | B-002 | fixed | 0 | tools | A non-numeric Content-Length crashed `core/http.py` with ValueError |
 | B-003 | fixed | 0 | tools | A failed scratch-dir cleanup could replace a subprocess result with an exception |
+| B-004 | fixed | 0 | doctor | Permission-denied test passed even with the permission branch removed |
 
 ## Entries
 
@@ -65,3 +66,15 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 - Why this fix: the child's result is the fact; cleanup is best effort and stays inside the workspace either way.
 - Regression test: `tests/core/test_proc.py::test_cleanup_failure_never_hides_the_result` (fails without the fix).
 - Prevention: nothing in a `finally` block may raise over a result.
+
+## B-004: Permission-denied test passed even with the permission branch removed
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 0, module doctor
+- Found by: break-to-prove
+- Symptom: with `if "permission denied" in err.lower():` replaced by `if False:` in `guardian/core/sandbox.py` `docker_checks()`, `tests/core/test_doctor.py::test_permission_denied_is_named` still passed.
+- Root cause: the test asserted only that `"permission"` appears in the detail; the generic daemon message quotes Docker's stderr, which already contains that word.
+- Fix: the test asserts the permission-specific hint (`docker group`) and that the generic `not running` message is absent.
+- Why this fix: the promise is that the user is told the real cause and the remedy, not that a word appears somewhere.
+- Regression test: `test_permission_denied_is_named` now fails with the branch removed (break-to-prove re-run).
+- Prevention: assertions on messages check the part our code adds, never text copied from tool output.

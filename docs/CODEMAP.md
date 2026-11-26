@@ -40,16 +40,19 @@ HTTP on httpx: host allow-list, https only, no cross-host redirects, size caps, 
 
 ## guardian/core/binaries.py
 
-Find the pinned scanner binaries in `tools/bin/` and check their versions against `tools/tools.lock`.
+Find the pinned scanner binaries in `tools/bin/` and check their versions against `tools/tools.lock`; parse its pinned images.
 
 | Name | Purpose | Status |
 |---|---|---|
 | `LOCK_PATH`, `BIN_DIR` | `tools/tools.lock` and `tools/bin/` | done |
 | `Asset` | One release file for one platform: its URL and published SHA-256 | done |
 | `ToolPin` | A tool pinned in tools.lock: version, version command, checksum list URL and assets per platform | done |
+| `ImagePin` | A sandbox image pinned in tools.lock: tag reference, platform and manifest digest | done |
+| `ImagePin.pinned_ref -> str` | Return ref@digest, the only form an image is pulled or run by | done |
 | `BinaryStatus` | Result of checking one pinned tool: where it is, which version it reports, and whether that matches | done |
 | `platform_key(system, machine) -> str` | Return the lock file platform key <os>-<arch> for this machine, or for the given names | done |
 | `load_lock(path) -> dict[str, ToolPin]` | Parse tools.lock into ToolPins; refuse an asset without a 64-hex SHA-256 | done |
+| `load_images(path) -> dict[str, ImagePin]` | Parse the [images] table of tools.lock; refuse an image without a sha256 digest | done |
 | `exe_name(name) -> str` | Return the binary file name for name on this OS (.exe on Windows) | done |
 | `find(name, bin_dir) -> Path \| None` | Return the pinned binary in bin_dir, or None; PATH is never searched | done |
 | `parse_version(output) -> str \| None` | Return the first x.y.z in a tool's version output, or None | done |
@@ -66,3 +69,24 @@ Download the pinned scanner binaries from `tools/tools.lock` into `tools/bin/`, 
 | `extract_binary(asset, member, dest) -> Path` | Write only the top-level member named member from a zip or tar.gz (or the raw asset) to dest | done |
 | `install(pin, platform_key, *, bin_dir, download_dir, download) -> Path` | Download pin's asset for platform_key, refuse a SHA-256 mismatch, and install the binary in bin_dir | done |
 | `main(argv) -> int` | Install every pinned tool that is missing or at the wrong version; print one line per tool | done |
+
+## guardian/core/sandbox.py
+
+Docker checks for guardian doctor: CLI present, daemon reachable, user permitted, pinned images pulled. The hardened `docker run` arrives in phase 5.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Check` | One doctor check: its name, whether it passed and a one-line detail | done |
+| `find_docker() -> Path \| None` | Return the docker CLI on PATH, or None | done |
+| `_docker_env() -> dict` | Pass DOCKER_HOST through when set, since the clean env otherwise drops how to reach the daemon | done |
+| `docker_checks(images, docker, run) -> list[Check]` | Check the docker CLI, the daemon and each pinned image pull, stopping at the first blocking failure | done |
+
+## guardian/cli.py
+
+Command line entry point (`guardian`, argparse). Commands arrive with their phases.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `doctor_checks() -> list[Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images | done |
+| `cmd_doctor(args) -> int` | Print one line per check and return 1 if any failed | done |
+| `main(argv) -> int` | Parse argv and run the chosen command | done |

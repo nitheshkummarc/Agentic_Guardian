@@ -79,3 +79,14 @@ def test_check_reports_missing_and_mismatch(tmp_path: Path) -> None:
     assert (wrong[0].ok, wrong[0].found, wrong[0].pinned) == (False, "9.9.9", "1.2.3")
     right = binaries.check(pins, bin_dir=tmp_path, version_of=lambda path, pin: "1.2.3")
     assert right[0].ok is True
+
+
+def test_load_images_refuses_missing_digest(tmp_path: Path) -> None:
+    """An image pinned by tag only, without a sha256 digest, is refused."""
+    p = tmp_path / "tools.lock"
+    p.write_text(
+        '[images.x]\nref = "docker.io/library/x:1"\nplatform = "linux/amd64"\ndigest = "latest"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="digest"):
+        binaries.load_images(p)

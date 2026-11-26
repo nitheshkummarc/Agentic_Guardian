@@ -76,3 +76,52 @@ Each mutation was applied alone, the named test run, the file restored (script i
 ### End-to-end result
 
 No command takes a repository yet (s1 arrives in phase 1). The module's result is the installed, verified toolset: `results/01-tools/summary.md`.
+
+## Module: doctor (2026-11-27)
+
+Contents: `[images]` in `tools/tools.lock`, `binaries.load_images()`, `guardian/core/sandbox.py` (Docker checks), `guardian/cli.py` (`guardian doctor`), `tests/core/test_doctor.py`, image tests in `tests/core/test_binaries.py` and `tests/contract/test_tools_lock.py`.
+
+### Pinned images (D56)
+
+Digests read from the Docker Hub registry API (`registry-1.docker.io/v2/library/<name>/manifests/<tag>`) on 2026-11-27; the linux/amd64 manifest digest is pinned.
+
+| Plugin | Ref | linux/amd64 digest | Index digest at that time |
+|---|---|---|---|
+| npm | `docker.io/library/node:22-bookworm-slim` | `sha256:d20a7b8b...4851` | `sha256:be979e55...d6eb` |
+| python | `docker.io/library/python:3.11-slim-bookworm` | `sha256:0f6686dd...4898` | `sha256:ef56ae98...62d1` |
+
+### Checks
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| `uv run guardian doctor` on this machine (no Docker) | python, git, 4 scanners ok; docker reported missing with a clear message; exit 1; no pull attempted | `ok python 3.11.6`, `ok git 2.55.0`, `ok gitleaks 8.30.1 (pinned 8.30.1)`, `ok grype 0.122.1`, `ok osv-scanner 2.7.1`, `ok syft 1.57.2`, `FAIL docker docker not found on PATH; install Docker Desktop (WSL 2) or Docker Engine`, `6 of 7 checks passed; failed: docker`, exit 1 | PASS |
+| Daemon down, permission denied, pull by digest, failed pull | each reported; stops before pulls when the daemon fails | scripted docker CLI in `tests/core/test_doctor.py` | PASS |
+| Live daemon and real pulls | images pull by `ref@digest` | not run: Docker not installed (owner installs before phase 5) | not_run |
+
+### Tests
+
+`uv run pytest`: 46 passed (8 new).
+
+### Break-to-prove
+
+| Mutation | Test | Result |
+|---|---|---|
+| `docker_checks`: no early return when docker is missing | `test_docker_missing_fails_fast` | fails (good) |
+| daemon failure appended instead of returned | `test_daemon_down_stops_before_pulls` | fails (good) |
+| permission branch removed | `test_permission_denied_is_named` | first passed (B-004); after the test fix, fails (good) |
+| pull by tag instead of `ref@digest` | `test_pulls_each_image_by_digest_for_its_platform` | fails (good) |
+| failed pull reported as ok | `test_failed_pull_is_reported` | fails (good) |
+| `cmd_doctor` always returns 0 | `test_cli_doctor_exit_code` | fails (good) |
+| `load_images` digest check removed | `test_load_images_refuses_missing_digest` | fails (good) |
+
+### Static checks
+
+`uv run ruff check`: passed. `uv run ruff format --check`: passed. `uv run mypy guardian/ scripts/`: no issues in 9 source files.
+
+### Review
+
+`ponytail-review`: no must-fix finding. Not checked: the clean HOME hides `~/.docker/config.json`, so a setup that reaches the daemon only through a non-default Docker context could be reported as "not running". Re-check with Docker installed before phase 5.
+
+### End-to-end result
+
+`results/02-doctor/summary.md`.

@@ -38,6 +38,21 @@ class ToolPin:
 
 
 @dataclass(frozen=True)
+class ImagePin:
+    """A sandbox image pinned in tools.lock: tag reference, platform and manifest digest."""
+
+    name: str
+    ref: str
+    platform: str
+    digest: str
+
+    @property
+    def pinned_ref(self) -> str:
+        """Return ref@digest, the only form an image is pulled or run by."""
+        return f"{self.ref}@{self.digest}"
+
+
+@dataclass(frozen=True)
 class BinaryStatus:
     """Result of checking one pinned tool: where it is, which version it reports, and whether that matches."""
 
@@ -73,6 +88,18 @@ def load_lock(path: Path = LOCK_PATH) -> dict[str, ToolPin]:
             assets=assets,
         )
     return pins
+
+
+def load_images(path: Path = LOCK_PATH) -> dict[str, ImagePin]:
+    """Parse the [images] table of tools.lock; refuse an image without a sha256 digest."""
+    data: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8"))
+    images = {}
+    for name, entry in data.get("images", {}).items():
+        digest = entry.get("digest", "")
+        if not (digest.startswith("sha256:") and _SHA256.match(digest.removeprefix("sha256:"))):
+            raise ValueError(f"image {name}: digest must be sha256:<64 hex>")
+        images[name] = ImagePin(name=name, ref=entry["ref"], platform=entry["platform"], digest=digest)
+    return images
 
 
 def exe_name(name: str) -> str:

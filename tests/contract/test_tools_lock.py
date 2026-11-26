@@ -150,3 +150,13 @@ def test_requirements_txt_matches_uv_lock() -> None:
     project = tomllib.loads((workspace.ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     direct = {d.split("==")[0] for d in project["dependencies"]}
     assert direct <= set(reqs), "every direct runtime dependency is in requirements.txt"
+
+
+def test_images_pinned_by_digest_for_linux_amd64() -> None:
+    """Each sandbox image in tools.lock is pinned by a sha256 digest for linux/amd64 (D56)."""
+    images = binaries.load_images()
+    assert set(images) == {"npm", "python"}
+    for img in images.values():
+        assert img.platform == "linux/amd64"
+        assert img.digest.startswith("sha256:") and len(img.digest) == 71
+        assert "@" not in img.ref
