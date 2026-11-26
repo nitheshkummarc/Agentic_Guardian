@@ -2,7 +2,7 @@
 
 A local, open-source tool that analyses a repository's software supply chain: discover, detect, prioritise, remediate and validate. The core is ecosystem-neutral; each ecosystem is a plugin folder (npm and Python first).
 
-Status: in development, phase 0 (tool setup). The design is `docs/DESIGN.md`.
+Status: in development. Phases 0 and 1 are done (tool setup, intake, SBOM and dependency graph); phase 2a (vulnerabilities, scoring, report) is next. Design: `docs/DESIGN.md`; plan and status per phase: `docs/PHASES.md`.
 
 ## Setup
 

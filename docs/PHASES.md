@@ -1,0 +1,162 @@
+# Phases: status, one prompt per phase, deferred items
+
+How the build is run: one phase per working session. Each phase starts from the prompt below in a new session, works module by module (`.claude/rules/workflow.md`), and ends with its "done when" checks (DESIGN.md section 12), a fast-forward of `main` and a status update here.
+
+## Status (2026-11-27)
+
+| Phase | Build | Status | Record |
+|---|---|---|---|
+| 0 | tools.lock and setup, `guardian doctor`, fixtures, tool probe, config sweep | done | `docs/verification/phase-0.md`, results 01 to 04 |
+| 1 | core, s1 intake, s2 inventory, contract tests | done | `docs/verification/phase-1.md`, results 05 to 08 |
+| 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | next | |
+| 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | planned | |
+| 3 | npm plugin | planned | |
+| 4 | agent harness, Triage Analyst, Challenger | planned | |
+| 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | planned (needs Docker) | |
+| 6 | Python plugin, Package Inspector, Upgrade Reviewer | planned | |
+| 7 | Gate B, s7, rest of the API, UI | optional, owner decides | |
+
+Results folders continue in build order: 09 onwards (`results/<NN>-<module>/`).
+
+## Common start (every phase prompt begins with this)
+
+```
+Continue building Supply Guardian in this workspace only (supply-guardian/).
+Read CLAUDE.md first (live status, next step, session tools), then .claude/rules/, then only the
+DESIGN.md sections this phase needs (map in .claude/rules/project.md).
+Check out the phase branch named in CLAUDE.md (create it from main if missing). Use only this
+repo's .venv through uv (full path to uv.exe in the Bash tool; unset VIRTUAL_ENV if it points
+elsewhere).
+For each module of the phase, in the CLAUDE.md modules table order, follow workflow.md fully:
+probe the real tool, tests first from DESIGN.md, smallest complete change, verify (tests,
+break-to-prove with .claude/tools/mutate_run.py, ruff, mypy, stage checks), the full module check
+(step 7b, .claude/tools/module_check.py: every output against known answers, dead and duplicate
+code, leakage, root cause of every finding), docs in the same step (CODEMAP, BUGS, verification
+record, README, CLAUDE.md), ponytail-review, then run the module end to end on
+https://github.com/snyk-labs/nodejs-goof at add14ba59e98240d9e00a235dd7d42cd61ae9912 passed as
+CLI input, write results/<NN>-<module>/summary.md, and make one whole-module commit (one-line
+message, no design version, no AI attribution, no push). Report one status line per module.
+Stop and ask only when: a check keeps failing after three focused attempts; a decision is not
+covered by DESIGN.md; something would deviate from DESIGN.md; an owner action is needed.
+At the end of the phase: run its "done when" checks into docs/verification/phase-<n>.md, update
+docs/PHASES.md status, fast-forward main locally, create the next phase branch, update CLAUDE.md
+for the next session, then stop.
+```
+
+## Phase prompts
+
+### Phase 2a: vulnerabilities, scoring, report
+
+```
+<common start>
+Phase 2a. Modules: vulnerability scan, prioritise vuln, report.
+- vulnerability scan: core/dbcache.py (dated snapshot .cache/db/<date>/, snapshot id and sha256
+  recorded in raw/db_versions.json, retention while a run references it); OSV-Scanner
+  (--offline-vulnerabilities, --no-ignore, --config ours) and Grype (-c ours, auto-update off)
+  in core/scanners.py, raw output kept write-once; steps/s3_risks.py merging advisories by alias
+  (D5, union; a one-sided finding stays visible); fix B-009 (an OSV version taken from a range
+  lower bound is labelled "version assumed by the scanner", never a confirmed installed
+  version); contract/test_config_sweep live on hostile-config; steps/test_db_snapshot.
+- prioritise vuln: core/intel.py (CISA KEV, EPSS through core/http.py, dated cache .cache/intel),
+  s4 vuln kind with the section 10 weights, priors and overrides; band calibration cases for vuln.
+- report: core/report.py and steps/s8_report.py (report.json and report.html; every number equals
+  steps/*.json; frontend.md rules for the HTML).
+Known answers: tests/expected/*.toml vulns; goof baseline 229 advisories in both scanners
+(results/04). Done when: vulnerabilities and scores for every fixture; report renders.
+```
+
+### Phase 2b: leaks and signals
+
+```
+<common start>
+Phase 2b. Modules: leaks, signals.
+- leaks: Gitleaks wrapper in core/scanners.py (masking test first): git mode on a no-checkout
+  scan clone, --config ours, --ignore-gitleaks-allow, -i <empty dir>, report from stdout
+  (-r - -f json), field allow-list (DESIGN.md Task 2b), vendor prefix only, no hashes;
+  core/redact.py; rules/files.py (.env, key files, Dockerfile ARG/ENV, workflow secrets);
+  rules/secret_severity.toml; secret kind in s4; contract/test_secret_never_stored (planted fakes
+  in files, commit messages and history never appear under runs/<id>/; note SAFETY.md: Gitleaks
+  does not scan commit messages).
+- signals: rules/docker.py, rules/ci.py, rules/rules.toml, signal kind in s4, band calibration
+  (steps/test_band_calibration). Known answers: tests/expected/mixed-app.toml signals.
+Run ponytail-audit at the end of 2b (skills.md).
+Done when: planted secrets found, reduced to allow-listed fields, absent from the run folder;
+band calibration passes.
+```
+
+### Phase 3: npm plugin
+
+```
+<common start>
+Phase 3. Module: npm plugin (guardian/packages/npm/: detect, inventory, signals,
+build_file_signals, leaks, archive_ref, reachability, rules.toml, knowledge.md, data/popular.txt)
+plus core/fetch.py for archive_ref (registry URL and hashes, never the lockfile resolved URL;
+core/test_fetch). Extend fixtures for typosquat, install scripts and integrity mismatch (synthetic,
+.invalid hosts). test_every_package and test_combinations now run with npm.
+Known answers: direct and dev from package.json vs lockfile root (two paths), the dev root edge
+Syft misses (SAFETY.md), lock lines in tests/expected/npm-app.toml.
+Done when: direct/dev, lock lines, typosquat, install scripts and integrity mismatch on the npm
+fixture.
+```
+
+### Phase 4: agents
+
+```
+<common start>
+Phase 4. Modules: agent harness (agents/ harness, guards, claims, recorder, schemas, specs,
+orchestrator, tools, knowledge, prompts; core/llm.py with Groq, Gemini, DeepSeek adapters), then
+triage agents (Triage Analyst, Challenger, at least 10 labelled cases each plus a hold-out set).
+Tests use a scripted fake model only (agents.md). Default provider Groq llama-3.3-70b-versatile.
+Owner decision 2026-11-27: live evals skipped for now (CLAUDE.md Deviations); record them
+not_run. Before any live call: owner adds keys to .env, Groq Zero Data Retention on, Gemini only
+with a billed project (SAFETY.md, Model providers).
+Done when: a passing test for each rule R1 to R14; budget test passes; eval counts recorded on the
+hold-out set (not_run until keys, per the owner's decision).
+```
+
+### Phase 5: remediation and validation (needs Docker)
+
+```
+<common start>
+Phase 5. Modules: remediation (plan_fix, core/edits.py), approval API (api/app.py,
+api/routes_approval.py with A1 and A2 only; contract/test_only_http_approves), sandbox
+(core/sandbox.py hardened docker run, s6 for npm).
+Owner decision 2026-11-27: if Docker is missing, build plan_fix, the approval API and
+core/sandbox.py with unit tests (docker command flags, no live runs), mark live s6 checks not_run,
+then stop and ask the owner to install Docker. With Docker: guardian doctor first (check the clean
+HOME still reaches the daemon), pinned images pulled by digest, then the SAFETY.md open items
+(npm ci mismatch, .npmrc moved aside) and steps/test_set_hash, test_lockfile_mismatch,
+test_relock_isolation. Run ponytail-audit at the end of 5.
+Done when: an approved set ends VERIFIED or PARTIAL honestly; a mismatched lockfile ends FAILED;
+contract/test_only_http_approves passes.
+```
+
+### Phase 6: Python plugin and more agents
+
+```
+<common start>
+Phase 6. Modules: python plugin (guardian/packages/python/, pinned requirements in v1; PEP 621
+pyproject.toml and Pipfile inventory with manual plans and the v1 reason, filling the Syft gap in
+SAFETY.md; steps/test_python_scope), then more agents (Package Inspector, Upgrade Reviewer).
+Done when: contract tests pass with both plugins; fake-ecosystem test passes; full roster
+evaluated.
+```
+
+### Phase 7 (optional)
+
+Gate B, s7 draft PR (off by default, never merges), the rest of the API (`routes_runs.py`), UI. Start only when the owner asks.
+
+## Deferred
+
+Items a later phase or the owner must close. Every `shortcut:` comment in code is listed here (none so far).
+
+| Item | Where | Closed by |
+|---|---|---|
+| B-009: OSV-Scanner reports a range lower bound as the version | `docs/BUGS.md` | phase 2a s3 |
+| `npm ci` lockfile mismatch on the pinned sandbox image | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
+| Hostile `.npmrc` ignored once moved aside | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
+| Structured JSON output per provider and model | `docs/SAFETY.md` section 17 | phase 4 |
+| Live agent evals | CLAUDE.md Deviations (owner decision) | owner adds API keys |
+| `guardian doctor` with a non-default Docker context (clean HOME hides `~/.docker`) | `docs/verification/phase-0.md`, doctor review | phase 5 with Docker |
+| `test_every_package` skipped (no plugin folders) | `tests/contract/test_plugin_runs.py` | phase 3 |
+| Entry-level coverage gaps (unpinned and unread manifest entries) | `docs/SAFETY.md` (Syft facts) | plugins, phases 3 and 6 |
