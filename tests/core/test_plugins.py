@@ -115,3 +115,11 @@ def test_safe_isolates_a_failing_hook() -> None:
     assert (error.plugin, error.hook) == ("toy", "inventory") and "bad hook" in error.error
     ok, none = pipeline.safe("toy", "inventory", lambda: ["x"], default=[])
     assert ok == ["x"] and none is None
+
+
+def test_enabled_list_limits_loading(tmp_path: Path) -> None:
+    """[plugins] enabled names the only folders to load; '*' loads all."""
+    _plugin(tmp_path, "toy", GOOD.format(name="toy", priority=10))
+    _plugin(tmp_path, "twin", GOOD.format(name="twin", priority=5))
+    assert list(plugins.discover(tmp_path, enabled=["twin"]).plugins) == ["twin"]
+    assert sorted(plugins.discover(tmp_path, enabled=["*"]).plugins) == ["toy", "twin"]

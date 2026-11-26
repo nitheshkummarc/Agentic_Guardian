@@ -299,6 +299,15 @@ Command line entry point (`guardian`, argparse): `run`, `doctor`. Other commands
 | `cmd_run(args) -> int` | Run the pipeline steps built so far on the target; print where the run folder is. | done |
 | `main(argv) -> int` | Parse argv and run the chosen command | done |
 
+## tests/fixtures/plugins/toyeco/__init__.py (test infrastructure)
+
+Made-up ecosystem for the contract tests: reads toy.lock lines name==version (no Syft cataloger).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ToyEco` | A plugin that exists only in this folder; nothing outside it knows the ecosystem | done |
+| `ToyEco.inventory(ctx, components)` | Add one component per toy.lock line; Syft knows nothing about this format | done |
+
 ## tests/contract/__init__.py (test infrastructure)
 
 | Name | Purpose | Status |

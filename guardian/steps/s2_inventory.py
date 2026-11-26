@@ -118,9 +118,8 @@ def _refine(
     """Let each plugin refine the components of its purl types; a failing hook keeps Syft's components."""
     errors = []
     for name, plugin in sorted(registry.plugins.items()):
+        # Called even when Syft found none: an ecosystem Syft does not know adds its own (B-018).
         mine = [c for c in components if c.type in plugin.purl_types]
-        if not mine:
-            continue
         refined, err = pipeline.safe(name, "inventory", plugin.inventory, ctx, mine, default=mine)
         if err is not None:
             errors.append(err)

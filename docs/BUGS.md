@@ -41,6 +41,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-015 | fixed | 1 | s1 intake | Four s1 behaviours had no failing test (.git walked, history note, zip commit, run.json status) |
 | B-016 | fixed | 1 | s2 inventory | Different GitHub Actions in one repo merged into one component: purl subpath dropped |
 | B-017 | fixed | 1 | s2 inventory | Nothing tested that the Syft wrapper refuses to overwrite raw output |
+| B-018 | fixed | 1 | contract tests | A plugin for an ecosystem Syft does not know was never asked for its inventory |
 
 ## Entries
 
@@ -249,3 +250,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: tests the guard where the tool writes, not a neighbouring one.
 - Regression test: `test_syft_refuses_existing_output`, `test_syft_always_gets_our_config` (both fail under their mutations).
 - Prevention: every path that writes raw output gets its own write-once test.
+
+## B-018: A plugin for an ecosystem Syft does not know was never asked for its inventory
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 1, module contract tests
+- Found by: `tests/contract/test_fake_ecosystem.py::test_fake_ecosystem_is_routed_and_inventoried` (first run: 0 components, expected the 2 in `toy.lock`)
+- Symptom: s1 routed `toy.lock` to the `toyeco` plugin, but s2 returned no components and no plugin call happened.
+- Root cause: `guardian/steps/s2_inventory.py` `_refine()` skipped a plugin when Syft had found no components of its purl types (`if not mine: continue`). For a new ecosystem Syft has no cataloger, so the plugin was never called; the "add one folder" promise (DESIGN.md section 6) failed.
+- Fix: `_refine()` calls every loaded plugin's `inventory` hook, with an empty list when Syft found none.
+- Why this fix: the hook is where a plugin adds what Syft cannot see; the call is cheap and isolated by `safe()`.
+- Regression test: `test_fake_ecosystem_is_routed_and_inventoried` (fails with the early exit).
+- Prevention: the fake-ecosystem contract test covers an ecosystem with no Syft support.

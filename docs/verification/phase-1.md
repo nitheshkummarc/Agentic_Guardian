@@ -107,3 +107,30 @@ End-to-end output check found B-016 (purl subpath dropped: 985 components agains
 ### End-to-end result
 
 `results/07-s2-inventory/summary.md`.
+
+## Module: contract tests (2026-11-27)
+
+Contents: `tests/contract/test_no_language_in_core.py` (AST), `test_fake_ecosystem.py` with `tests/fixtures/plugins/toyeco/` and `tests/fixtures/repos/toy-app/`, `test_plugin_runs.py` (`test_every_package`, `test_combinations`, `test_broken_package`); `test_enabled_list_limits_loading` in `tests/core/test_plugins.py`; fix B-018 in `guardian/steps/s2_inventory.py`.
+
+| DESIGN.md section 11 contract test | Phase 1 state |
+|---|---|
+| `test_no_language_in_core` | passes on every module of `core/`, `steps/`; a planted `"npm"` literal in core fails it |
+| `test_fake_ecosystem` | passes: toyeco routed by s1, its components added in s2, `toy.json` recorded as a gap |
+| `test_broken_package` | passes: a load failure and a raising hook are both reported, s1 and s2 finish ok |
+| `test_every_package` | skipped with reason: no plugin folders until phase 3 |
+| `test_combinations` | runs the one combination that exists (no plugins); grows with phases 3 and 6 |
+| `test_config_sanity` | passes (core foundation) |
+| `test_only_http_approves`, `test_secret_never_stored`, `test_scores_unchanged_by_agents`, `test_config_sweep` | built in the phases that add approvals (5), secrets (2b), agents (4), scanners (2a) |
+
+Break-to-prove: 5 mutations; 4 fail their test; `test_combinations` cannot fail while only the empty combination exists, so the `enabled` filter it relies on got its own unit test, which fails under the mutation.
+
+`uv run pytest`: 264 passed, 1 skipped (`test_every_package`, no plugin folders).
+
+## Phase 1 "done when" (2026-11-27)
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| An SBOM for every fixture with no plugin folders | `raw/syft.json` and `raw/sbom.cdx.json` for all 9 fixtures, s1 and s2 ok | 9 of 9, all ok (`results/08-contract-tests/raw/done-when.txt`) | PASS |
+| Graph edges where Syft provides them | edge count equals the expected Syft edges per fixture | npm-app 4 = 4 (dev root edge is the recorded Syft gap), mixed-app 1, maven-app 1, hostile-config 1, others 0 | PASS |
+| Contract tests for phase 1 | pass | see table above | PASS |
+| End to end on the test target | s1 and s2 ok | 987 components, 3,213 edges, unchanged after B-018 | PASS |
