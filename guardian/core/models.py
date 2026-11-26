@@ -90,3 +90,46 @@ class RunMeta(Model):
     created: datetime
     tools: dict[str, str] = {}
     steps: dict[str, StepStatus] = {}
+
+
+class Component(Model):
+    """One package in the inventory, keyed by purl; direct and dev stay None until a plugin knows."""
+
+    purl: str
+    type: str
+    name: str
+    version: str | None
+    locations: list[str]
+    direct: bool | None = None
+    dev: bool | None = None
+    found_by: list[str]
+    evidence: list[str]
+
+
+class Edge(Model):
+    """A dependency edge: src depends on dst, with the tool or plugin that reported it."""
+
+    src: str
+    dst: str
+    source: str
+
+
+class Gap(Model):
+    """A manifest (or one entry in it) with no component: a coverage gap, never silently dropped."""
+
+    path: str
+    entry: str | None = None
+    reason: str
+
+
+class S2Result(Model):
+    """steps/s2.json: components, edges, coverage gaps, counts, and the evidence ids of the raw SBOM files."""
+
+    status: StepStatus
+    components: list[Component] = []
+    edges: list[Edge] = []
+    gaps: list[Gap] = []
+    counts: dict[str, int] = {}
+    raw: dict[str, str] = {}
+    plugin_errors: list[PluginError] = []
+    notes: list[str] = []

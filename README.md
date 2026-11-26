@@ -27,7 +27,7 @@ Analyse a repository (git URL on an allowed host, a `.zip`, or a folder). The ta
 uv run guardian run <target> --consent-by "<your name>" [--ref <commit>] [--base-ref <commit>] [--config my.toml]
 ```
 
-Each run writes `runs/<id>/` (`run.json`, `steps/sN.json`, `raw/`, `audit.jsonl`). The run currently covers s1 intake (snapshot and routing); later steps are added phase by phase.
+Each run writes `runs/<id>/` (`run.json`, `steps/sN.json`, `raw/`, `audit.jsonl`). The run currently covers s1 intake (snapshot and routing) and s2 inventory (Syft SBOM: `raw/syft.json`, `raw/sbom.cdx.json`, components and edges in `steps/s2.json`); later steps are added phase by phase.
 
 Check the environment:
 

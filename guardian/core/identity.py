@@ -32,8 +32,12 @@ def parse_purl(purl: str) -> Purl:
 
 
 def canonical(purl: str) -> str:
-    """Return the purl without qualifiers or subpath: the component key."""
-    return purl.split("#", 1)[0].split("?", 1)[0]
+    """Return the component key: qualifiers sorted, subpath kept (both identify a package, B-016)."""
+    rest, hash_, subpath = purl.partition("#")
+    base, q, quals = rest.partition("?")
+    if q:
+        base += "?" + "&".join(sorted(quals.split("&")))
+    return base + (hash_ + subpath if hash_ else "")
 
 
 def generic_norm_name(name: str) -> str:

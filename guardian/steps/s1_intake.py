@@ -2,20 +2,17 @@
 
 import json
 import os
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from guardian.core import audit, binaries, gitops, plugins, safety, workspace
+from guardian.core import audit, gitops, pipeline, plugins, safety, workspace
 from guardian.core.models import (
     Conflict,
     ManifestFile,
-    RunMeta,
     S1Result,
     Snapshot,
     Source,
     SourceKind,
-    StepStatus,
 )
 
 MAX_FILES = 50_000
@@ -141,18 +138,5 @@ def _tree_bytes(root: Path) -> int:
 def _finish(run: workspace.Run, target: str, res: S1Result) -> S1Result:
     """Write steps/s1.json and run.json with the s1 status."""
     run.write_step("s1", res)
-    record_status(run, target, "s1", res.status)
+    pipeline.record_status(run, "s1", res.status, target=target)
     return res
-
-
-def record_status(run: workspace.Run, target: str, step: str, status: StepStatus) -> None:
-    """Create or update run.json with a step's status and the pinned tool versions."""
-    path = run.root / "run.json"
-    if path.exists():
-        meta = RunMeta.model_validate_json(path.read_text(encoding="utf-8"))
-    else:
-        tools = {n: p.version for n, p in binaries.load_lock().items()}
-        created = datetime.strptime(run.id.split("-")[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
-        meta = RunMeta(id=run.id, target=target, created=created, tools=tools)
-    meta.steps[step] = status
-    run.write_json("run.json", meta)

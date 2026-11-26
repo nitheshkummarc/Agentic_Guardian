@@ -69,3 +69,41 @@ Contents: `guardian/steps/s1_intake.py`, models `Source`, `ManifestFile`, `Confl
 ### End-to-end result
 
 `results/06-s1-intake/summary.md`.
+
+## Module: s2 inventory (2026-11-27)
+
+Contents: `guardian/core/scanners.py` (Syft wrapper), `guardian/steps/s2_inventory.py`, models `Component`, `Edge`, `Gap`, `S2Result`; `record_status()` moved to `core/pipeline.py`; `guardian run` runs s1 then s2; `identity.canonical()` keeps the subpath (B-016); tests `tests/steps/test_s2_inventory.py`, `tests/core/test_scanners.py`, s2 checks in `tests/steps/test_invariants.py`.
+
+### Stage checks (testing.md, s2), on all 9 fixtures with the real pinned Syft
+
+| Check | Result |
+|---|---|
+| no `file` components | every component purl parses to its own type; CycloneDX file components only counted |
+| edges only between known components | yes |
+| every cited evidence id exists; raw files unchanged | evidence sha256 equals the file's sha256 after the step |
+| one component per purl | yes (duplicates merged with all locations) |
+| every manifest entry has a component or a gap | routed manifests without a component get a gap; entry-level coverage needs plugins (phase 3, 6), noted in the result |
+
+### Known answers
+
+The parser output equals the expected components, roots and edges of every fixture except the recorded Syft gaps (no PEP 621 `pyproject.toml`, no dev root edge), parsed from the real Syft 1.57.2 output in `tests/fixtures/tool-output/`.
+
+### Tests
+
+`uv run pytest`: 236 passed.
+
+### Break-to-prove
+
+14 mutations of `s2_inventory.py`, `scanners.py`, `identity.py`, `pipeline.py`; all fail their test after B-017 (the Syft wrapper's write-once check had no test of its own).
+
+### Static checks
+
+`uv run ruff check`, `uv run ruff format --check`: passed. `uv run mypy`: no issues in 27 source files.
+
+### Review
+
+End-to-end output check found B-016 (purl subpath dropped: 985 components against 987 unique purls counted independently from `raw/syft.json`). `ponytail-review`: no further findings.
+
+### End-to-end result
+
+`results/07-s2-inventory/summary.md`.

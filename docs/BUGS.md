@@ -39,6 +39,8 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-013 | fixed | 1 | core foundation | Symlink protection applied only to the clone, not to the later checkout of a ref |
 | B-014 | fixed | 1 | core foundation | Two tests could not fail: the symlink test on Windows and the bad-purl test |
 | B-015 | fixed | 1 | s1 intake | Four s1 behaviours had no failing test (.git walked, history note, zip commit, run.json status) |
+| B-016 | fixed | 1 | s2 inventory | Different GitHub Actions in one repo merged into one component: purl subpath dropped |
+| B-017 | fixed | 1 | s2 inventory | Nothing tested that the Syft wrapper refuses to overwrite raw output |
 
 ## Entries
 
@@ -223,3 +225,27 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: each assertion targets the one line it protects; the two-path check also covers any future walk change.
 - Regression test: the four mutations now fail (verification record).
 - Prevention: every field a step writes gets an assertion, including run.json and notes.
+
+## B-016: Different GitHub Actions in one repo merged into one component: purl subpath dropped
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 1, module s2 inventory
+- Found by: end-to-end output check on the test target (independent count of unique purls in `raw/syft.json`: 987; `steps/s2.json`: 985 components)
+- Symptom: `pkg:github/github/codeql-action@v1#analyze`, `#autobuild` and `#init` became one component `pkg:github/github/codeql-action@v1` named after whichever came first; same for `@v2#upload-sarif` and `snyk/actions@master#setup`.
+- Root cause: `guardian/core/identity.py` `canonical()` dropped the subpath and the qualifiers. The design came from a test case I wrote (`?package-id=`), not from real output; Syft 1.57.2 emits no qualifiers on any fixture or on the target.
+- Fix: `canonical()` keeps the subpath and sorts qualifiers (the purl spec's canonical form); the parse test is replaced by one on real-shaped action purls.
+- Why this fix: a subpath names a different package within one repo; merging them would hide which action a later CI rule flags.
+- Regression test: `tests/core/test_identity.py::test_canonical_keeps_identity`, `tests/steps/test_s2_inventory.py::test_subpath_keeps_actions_apart` (both fail with the old `canonical()`).
+- Prevention: identity rules are checked against the real tool output of the target, not only hand-written cases; the end-to-end check counts unique purls from the raw file independently.
+
+## B-017: Nothing tested that the Syft wrapper refuses to overwrite raw output
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 1, module s2 inventory
+- Found by: break-to-prove (removing the existence check in `guardian/core/scanners.py` `syft()` left every test passing)
+- Symptom: Syft writes its output files itself, outside `Run.write_raw()`, so without the check a second run would overwrite `raw/syft.json`. The s2 test only checked `write_raw()`.
+- Root cause: the write-once promise had two writers; only one was tested.
+- Fix: `tests/core/test_scanners.py` checks that an existing output stops the run before Syft starts and the file is untouched, and that our `-c` config and a workspace cache dir are always passed.
+- Why this fix: tests the guard where the tool writes, not a neighbouring one.
+- Regression test: `test_syft_refuses_existing_output`, `test_syft_always_gets_our_config` (both fail under their mutations).
+- Prevention: every path that writes raw output gets its own write-once test.

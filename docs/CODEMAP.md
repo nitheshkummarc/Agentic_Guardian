@@ -39,6 +39,10 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Conflict` | A file two plugins of equal priority both claim; neither gets it. | done |
 | `S1Result` | steps/s1.json: source, consent, snapshots, routed manifests and everything skipped or limited. | done |
 | `RunMeta` | run.json: run id, target, creation time, tool versions and the status of each step run so far. | done |
+| `Component` | One package in the inventory, keyed by purl; direct and dev stay None until a plugin knows. | done |
+| `Edge` | A dependency edge: src depends on dst, with the tool or plugin that reported it. | done |
+| `Gap` | A manifest (or one entry in it) with no component: a coverage gap, never silently dropped. | done |
+| `S2Result` | steps/s2.json: components, edges, coverage gaps, counts, and the evidence ids of the raw SBOM files. | done |
 
 ## guardian/core/config.py
 
@@ -59,7 +63,7 @@ Package URLs (purl) and the generic name and version rules plugins can override.
 |---|---|---|
 | `Purl` | A parsed purl: type, namespace (None if absent), name and version (None if absent). | done |
 | `parse_purl(purl) -> Purl` | Parse pkg:type/namespace/name@version; qualifiers and subpath are dropped. | done |
-| `canonical(purl) -> str` | Return the purl without qualifiers or subpath: the component key. | done |
+| `canonical(purl) -> str` | Return the component key: qualifiers sorted, subpath kept (both identify a package, B-016). | done |
 | `generic_norm_name(name) -> str` | Lowercase a package name (generic default, DESIGN.md section 6). | done |
 | `generic_version_key(version) -> tuple[tuple[int, int \| str], ...]` | Order versions by numeric parts, text parts after numbers (heuristic default). | done |
 
@@ -122,10 +126,11 @@ Discover plugins in guardian/packages/*, check their contract, route files to th
 
 ## guardian/core/pipeline.py
 
-Per-plugin isolation: safe() runs a plugin hook and turns any failure into a recorded PluginError.
+Step bookkeeping and per-plugin isolation: run.json status per step; safe() for every plugin hook.
 
 | Name | Purpose | Status |
 |---|---|---|
+| `record_status(run, step, status, target) -> None` | Create or update run.json with a step's status; the first call records target and tool versions. | done |
 | `safe(plugin, hook, fn, *args, default) -> tuple[T, PluginError \| None]` | Return (fn(*args), None), or (default, PluginError) if fn raises (design rule 5). | done |
 
 ## guardian/core/context.py
@@ -162,7 +167,31 @@ s1 intake: check the target, record consent, snapshot it, route every manifest t
 | `_route(src, reg, res) -> None` | Walk src (not .git) and route each file; conflicts and the file cap are recorded. | done |
 | `_tree_bytes(root) -> int` | Return the size of the working files under root, .git excluded. | done |
 | `_finish(run, target, res) -> S1Result` | Write steps/s1.json and run.json with the s1 status. | done |
-| `record_status(run, target, step, status) -> None` | Create or update run.json with a step's status and the pinned tool versions. | done |
+
+## guardian/core/scanners.py
+
+Run the pinned scanners with our configs from config/tools/ (design rule 9); output files are kept raw.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `CONFIG` | `config/tools/` | done |
+| `_exe(tool) -> str` | Return the pinned binary path; raise when setup_tools has not installed it. | done |
+| `syft(src, json_out, cdx_out) -> proc.ProcResult` | Run Syft on src once, writing native JSON and CycloneDX (D53); both outputs must not exist yet. | done |
+
+## guardian/steps/s2_inventory.py
+
+s2 inventory: Syft SBOM into components and edges, plugins refine through safe(), gaps recorded.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Parsed` | Components (one per purl), edges between them, and the counts behind them. | done |
+| `sha256(path) -> str` | Return the SHA-256 hex of a file. | done |
+| `parse_syft(doc, evidence_id) -> Parsed` | Turn Syft native JSON into components merged by purl and dependent -> dependency edges. | done |
+| `cdx_counts(cdx) -> dict[str, int]` | Count CycloneDX components and the file components among them (filtered by type, never inventoried). | done |
+| `inventory(run, cfg, registry) -> S2Result` | Run s2 on the s1 snapshot and write steps/s2.json; not_run when s1 has no snapshot. | done |
+| `_refine(ctx, registry, components) -> tuple[list[Component], list[PluginError]]` | Let each plugin refine the components of its purl types; a failing hook keeps Syft's components. | done |
+| `_gaps(s1, components) -> list[Gap]` | Record each routed manifest no component was found in. | done |
+| `_finish(run, res) -> S2Result` | Write steps/s2.json and the s2 status in run.json. | done |
 
 ## guardian/core/proc.py
 

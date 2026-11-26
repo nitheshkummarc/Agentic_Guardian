@@ -27,9 +27,12 @@ def test_parse_purl(purl: str, parts: tuple[str, str | None, str, str | None]) -
     assert (p.type, p.namespace, p.name, p.version) == parts
 
 
-def test_canonical_drops_qualifiers() -> None:
-    """canonical() is the purl without qualifiers or subpath, used as the component key."""
-    assert identity.canonical("pkg:npm/goof@1.0.1?package-id=abc") == "pkg:npm/goof@1.0.1"
+def test_canonical_keeps_identity() -> None:
+    """canonical() sorts qualifiers and keeps the subpath: two actions in one repo stay two (B-016)."""
+    assert identity.canonical("pkg:npm/x@1?b=2&a=1#sub/dir") == "pkg:npm/x@1?a=1&b=2#sub/dir"
+    analyze = identity.canonical("pkg:github/github/codeql-action@v1#analyze")
+    assert analyze != identity.canonical("pkg:github/github/codeql-action@v1#init")
+    assert identity.canonical("pkg:npm/lodash@4.17.4") == "pkg:npm/lodash@4.17.4"
 
 
 @pytest.mark.parametrize("bad", ["npm/lodash@1", "pkx:npm/lodash@1", "pkg:", "pkg:npm", "pkg:npm/", ""])

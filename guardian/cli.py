@@ -5,8 +5,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from guardian.core import binaries, config, proc, sandbox
-from guardian.steps import s1_intake
+from guardian.core import binaries, config, plugins, proc, sandbox
+from guardian.steps import s1_intake, s2_inventory
 
 
 def doctor_checks() -> list[sandbox.Check]:
@@ -45,13 +45,17 @@ def cmd_run(args: argparse.Namespace) -> int:
     run, res = s1_intake.intake(
         args.target, consent_by=args.consent_by, cfg=cfg, ref=args.ref, base_ref=args.base_ref
     )
-    print(
-        f"run {run.id}: s1 {res.status}, {len(res.manifests)} manifests routed, "
-        f"commit {res.snapshot.commit if res.snapshot else None}"
+    commit = res.snapshot.commit if res.snapshot else None
+    print(f"run {run.id}: s1 {res.status}, {len(res.manifests)} manifests routed, commit {commit}")
+    inv = s2_inventory.inventory(
+        run, cfg, plugins.discover(enabled=cfg["plugins"]["enabled"], disabled=cfg["plugins"]["disabled"])
     )
-    for note in res.notes:
+    print(
+        f"  s2 {inv.status}: {len(inv.components)} components, {len(inv.edges)} edges, {len(inv.gaps)} gaps"
+    )
+    for note in res.notes + inv.notes:
         print(f"  note: {note}")
-    return 0 if res.status == "ok" else 1
+    return 0 if res.status == inv.status == "ok" else 1
 
 
 def main(argv: list[str] | None = None) -> int:
