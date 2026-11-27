@@ -49,7 +49,8 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Vuln` | One advisory on one component: Grype and OSV-Scanner records merged by shared ids (D5). | done |
 | `DbVersions` | raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44). | done |
 | `ScanRun` | One scanner run in s3: exit code, outcome and the evidence id of its raw output. | done |
-| `S3Result` | steps/s3.json: merged vulnerabilities, each scanner run, the database snapshot used, and counts. | done |
+| `Secret` | One committed secret: rule, place, HEAD or history only, vendor prefix; never the value (D8). | done |
+| `S3Result` | steps/s3.json: merged vulnerabilities, secrets, each scanner run, the database snapshot, counts. | done |
 | `Grade`, `Band`, `Reach` | verified, heuristic, inferred, unknown; critical, high, medium, low, info; reachability levels R0 to R3 (D59) | done |
 | `Factor` | One score factor: weight, value 0..1, grade, what it rests on and the evidence it cites. | done |
 | `Priority` | One finding's score: factors, overrides applied, band and the confidence shown (D59). | done |
@@ -57,6 +58,7 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `S4Result` | steps/s4.json: one priority per finding (highest first), the intel used, counts and notes. | done |
 | `EvidenceRef` | One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing. | done |
 | `Finding` | One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path. | done |
+| `SecretFinding` | One secret in the report: the s3 secret and its s4 priority (None: not scored). | done |
 | `StepLine` | One pipeline step's status in the report, with its notes. | done |
 | `Report` | report.json: the facts report.html is rendered from, copied from the run's step files. | done |
 | `S8Result` | steps/s8.json: the report files written and notes. | done |
@@ -171,6 +173,11 @@ Snapshot clones of the target (history optional) and no-checkout scan clones (D4
 | `snapshot(source, dest, ref, full_history) -> Snapshot` | Copy source (https URL, git folder or plain folder) to dest at ref; return commit and history depth. | done |
 | `_copy_folder(src, dest) -> Snapshot` | Copy a plain folder without following or copying symlinks; record what was skipped. | done |
 | `scan_clone(snapshot_dir, dest) -> Path` | Make a no-checkout clone sharing snapshot_dir's objects: no working files, same HEAD. | done |
+| `head_tree(src, dest) -> Path` | Make a HEAD tree of src without its root .gitleaksignore (D41): sparse checkout, or a filtered copy. | done |
+| `commit_count(repo) -> int` | Return the number of commits reachable from HEAD. | done |
+| `tracked_paths(repo) -> list[str]` | Return the files tracked at HEAD, as git spells them. | done |
+| `added_paths(repo) -> set[str]` | Return every path ever added in the history of HEAD. | done |
+| `show_head(repo, path) -> str \| None` | Return the text of path at HEAD, or None when HEAD does not have it. | done |
 
 ## guardian/steps/s1_intake.py
 
@@ -189,7 +196,7 @@ s1 intake: check the target, record consent, snapshot it, route every manifest t
 
 ## guardian/core/scanners.py
 
-Run the pinned scanners with our configs from config/tools/ (design rule 9); output files are kept raw.
+Run the pinned scanners with our configs from config/tools/ (design rule 9); Gitleaks output is reduced.
 
 | Name | Purpose | Status |
 |---|---|---|
@@ -200,6 +207,10 @@ Run the pinned scanners with our configs from config/tools/ (design rule 9); out
 | `grype(sbom, snapshot) -> proc.ProcResult` | Run Grype on a Syft JSON SBOM against the snapshot's database only; JSON on stdout. | done |
 | `grype_db_update(dest) -> proc.ProcResult` | Download the current Grype database into dest (a new snapshot's grype/ folder). | done |
 | `osv(src, db_dir, download) -> proc.ProcResult` | Run OSV-Scanner offline on src with db_dir as its database folder; JSON on stdout. | done |
+| `GITLEAKS_FIELDS` | DESIGN.md Task 2b allow-list (D40); every other field is dropped | done |
+| `gitleaks(mode, source, ignore_dir, max_mb, max_commits) -> proc.ProcResult` | Run Gitleaks on a no-checkout clone (git) or a HEAD tree (dir); the report comes on stdout only. | done |
+| `Leak` | One Gitleaks finding: allow-listed fields, vendor prefix, and whether HEAD still holds it. | done |
+| `gitleaks_findings(stdout, root, at_head) -> list[Leak]` | Reduce a Gitleaks JSON report; Secret is read once here (prefix, HEAD check), then dropped. | done |
 
 ## guardian/steps/s2_inventory.py
 
@@ -259,7 +270,46 @@ s3 risks: Grype and OSV-Scanner on the dated database snapshot, merged by shared
 | `counts(vulns) -> dict[str, int]` | Count findings, advisories, one-sided findings, scanner-chosen versions and severities. | done |
 | `_keep(run, store, tool, res, ok) -> tuple[ScanRun, dict \| None]` | Write the tool's stdout once to raw/ with an evidence record; return its ScanRun and parsed JSON. | done |
 | `risks(run, cfg, today) -> S3Result` | Run s3 vulnerabilities and write steps/s3.json; not_run without an inventory or a snapshot. | done |
+| `_vulnerabilities(run, cfg, store, today) -> S3Result` | Scan with Grype and OSV-Scanner and merge; not_run without an inventory or a snapshot. | done |
+| `leaks(run, cfg, store) -> tuple[StepStatus, list[Secret], list[ScanRun], list[str]]` | Scan the snapshot for secrets with Gitleaks and rules/files.py; keep no value (Task 2b). | done |
+| `_plan(src, work, history, cap, notes)` | Return the Gitleaks runs: git mode on a scan clone; HEAD dir mode when history is off or capped. | done |
+| `_always(file, secret) -> bool` | Return True: a HEAD tree holds only HEAD content. | done |
+| `_secrets(found, src, git, history, store) -> list[Secret]` | Turn Gitleaks findings and rules/files.py hits into numbered secrets, one per place. | done |
+| `_walk(src) -> list[str]` | Return every file under src (a target with no git), as posix paths. | done |
+| `secret_counts(secrets) -> dict[str, int]` | Count secrets: all, at HEAD, only in history, in test or docs paths, and by tool. | done |
 | `_finish(run, res) -> S3Result` | Write steps/s3.json and the s3 status in run.json. | done |
+
+## guardian/core/redact.py
+
+Masking: the only code that turns a secret into something shown, a known vendor prefix or nothing (D8).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `PREFIXES` | Non-secret prefixes vendors put on their tokens; no hash is ever kept | done |
+| `prefix(secret) -> str \| None` | Return the known vendor prefix secret starts with, or None. | done |
+
+## guardian/rules/files.py
+
+Leak rules by file: committed .env and key files; secret-named literals in Dockerfiles and workflows.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ENV_FILE`, `ENV_TEMPLATES`, `KEY_NAMES`, `KEY_SUFFIXES`, `SECRET_NAME`, `DOCKER_LINE`, `YAML_PAIR`, `WORKFLOW`, `TEST_DIRS`, `TEST_FILE` | Name and line patterns | done |
+| `Hit` | One file-rule finding: rule id, file, line (None for a whole file), what matched by name, at HEAD. | done |
+| `_file_rule(path) -> str \| None` | Return env-file or key-file when the path's name is one, else None. | done |
+| `file_hits(head, history) -> list[Hit]` | Flag committed env and private-key files by name, at HEAD or only in history. | done |
+| `_literal(value) -> bool` | Return whether value is a literal (not empty, not a variable or a CI expression). | done |
+| `_docker_hit(path, n, line) -> Hit \| None` | Return a hit for an ARG or ENV line that sets a secret-named variable to a literal. | done |
+| `_workflow_hit(path, n, line) -> Hit \| None` | Return a hit for a workflow key with a secret-like name set to a literal value. | done |
+| `_is_dockerfile(path) -> bool` | Return whether path names a Dockerfile. | done |
+| `wants_content(path) -> bool` | Return whether content_hits reads this file (a Dockerfile or a workflow). | done |
+| `content_hits(path, text) -> list[Hit]` | Flag secret-named literals in a Dockerfile (ARG, ENV) or a workflow file; no value is kept. | done |
+| `is_test_or_docs(path) -> bool` | Return whether path is in a test, example or docs folder, or is a test or Markdown file. | done |
+
+## guardian/rules/secret_severity.toml
+
+Severity label per Gitleaks rule id and rules/files.py rule id, default medium (D42, D60).
+
 
 ## guardian/core/intel.py
 
@@ -289,7 +339,7 @@ s4 prioritise, kind vuln: weighted factors with grades, priors, overrides and ba
 
 | Name | Purpose | Status |
 |---|---|---|
-| `BANDS`, `VERSION_FACTORS`, `CAPPED`, `INTEL_ROOT`, `CVE` | Band order; factors that depend on the installed version and their grade cap; intel cache root; CVE id pattern | done |
+| `BANDS`, `VERSION_FACTORS`, `CAPPED`, `INTEL_ROOT`, `CVE`, `SECRET_SEVERITY` | Band order; factors that depend on the installed version and their grade cap; intel cache root; CVE id pattern | done |
 | `band(score, bands) -> Band` | Return the band score falls in; below low is info. | done |
 | `cves(v) -> list[str]` | Return the finding's well-formed CVE ids (advisory and aliases). | done |
 | `_severity(v, kind)` | Severity: chosen CVSS score (D57), else the label, else the prior. | done |
@@ -297,6 +347,7 @@ s4 prioritise, kind vuln: weighted factors with grades, priors, overrides and ba
 | `_reachability(reach, comp, kev_listed, kind)` | Reachability from the source-search level; R0 only for a direct dependency and never for KEV (D13). | done |
 | `_exposure(c, cfg)` | Exposure from the inventory dev flag and [context] internet_facing; unknown dev keeps the prior. | done |
 | `_fix(v)` | Fix availability: 1.0 when a tool lists a fixed version, else 0.0. | done |
+| `score_secret(k, *, cfg) -> Priority` | Score one committed secret: severity map, exploitability prior, exposure by place, rotation (D60). | done |
 | `score_vuln(v, comp, *, kev, epss, cfg, reach, evidence_ids) -> Priority` | Score one vuln finding; kev or epss None means that feed is unavailable. | done |
 | `_keep(run, store, name, data, info) -> str` | Write raw/intel/<name> once and return its evidence id. | done |
 | `_intel(run, cfg, ids, today, root, transport)` | Look up KEV and EPSS for ids, keep what was used in raw/intel/, and report each feed's status. | done |
@@ -324,8 +375,12 @@ Build report.json from a run's step files and render the self-contained report.h
 | `_cvss_rows(fid, scores, chosen) -> str` | Return one table row per CVSS score, the D57 choice marked. | done |
 | `_factor_rows(p) -> str` | Return one table row per score factor: weight, value, grade, basis. | done |
 | `_evidence_items(ids, refs) -> str` | Return list items for evidence ids: kind, a link to the raw file and the recorded excerpt. | done |
+| `_score_head(fid, p) -> str` | Return the band, score, confidence and overrides line of one finding. | done |
+| `_factors(p) -> str` | Return the score factor table, or nothing when not scored. | done |
+| `_secret(s, refs) -> str` | Return one secret's section: where it is, rule, vendor prefix only, score and evidence. | done |
+| `_secrets_part(r) -> str` | Return the secrets table and sections; values are never shown, only a vendor prefix. | done |
 | `_finding(f, refs) -> str` | Return one finding's section. | done |
-| `_overview_score(f) -> str` | Return the band and score cell of the findings table. | done |
+| `_overview_score(fid, p) -> str` | Return the band and score cell of a findings or secrets table. | done |
 | `render(r) -> str` | Return report.html for a Report: plain HTML and inline CSS, no scripts or outside requests. | done |
 | `write(run, r) -> list[str]` | Write report.json and report.html at the run root; return their names. | done |
 

@@ -167,6 +167,27 @@ class Vuln(Model):
     evidence: list[str]
 
 
+class Secret(Model):
+    """One committed secret: rule, place, HEAD or history only, vendor prefix; never the value (D8)."""
+
+    id: str
+    rule: str
+    # gitleaks, or rules (rules/files.py).
+    tool: str
+    description: str
+    file: str
+    line: int | None
+    commit: str | None
+    date: str | None
+    at_head: bool
+    test_or_docs: bool
+    prefix: str | None
+    fingerprint: str | None
+    entropy: float | None
+    tags: list[str]
+    evidence: list[str]
+
+
 class DbVersions(Model):
     """raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44)."""
 
@@ -187,10 +208,11 @@ class ScanRun(Model):
 
 
 class S3Result(Model):
-    """steps/s3.json: merged vulnerabilities, each scanner run, the database snapshot used, and counts."""
+    """steps/s3.json: merged vulnerabilities, secrets, each scanner run, the database snapshot, counts."""
 
     status: StepStatus
     vulns: list[Vuln] = []
+    secrets: list[Secret] = []
     scans: list[ScanRun] = []
     db: DbVersions | None = None
     counts: dict[str, int] = {}
@@ -218,7 +240,7 @@ class Priority(Model):
     """One finding's score: factors, overrides applied, band and the confidence shown (D59)."""
 
     finding: str
-    kind: Literal["vuln"]
+    kind: Literal["vuln", "secret"]
     score: float
     raw_score: float
     band: Band
@@ -271,6 +293,13 @@ class Finding(Model):
     path: list[str]
 
 
+class SecretFinding(Model):
+    """One secret in the report: the s3 secret and its s4 priority (None: not scored)."""
+
+    secret: Secret
+    priority: Priority | None
+
+
 class StepLine(Model):
     """One pipeline step's status in the report, with its notes."""
 
@@ -292,6 +321,7 @@ class Report(Model):
     intel: list[IntelSource]
     db: DbVersions | None
     findings: list[Finding]
+    secrets: list[SecretFinding] = []
     evidence: dict[str, EvidenceRef]
     audit_checked: bool
     # First broken line of audit.jsonl; None when intact or not checked.

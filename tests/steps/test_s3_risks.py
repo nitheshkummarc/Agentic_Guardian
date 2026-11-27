@@ -21,6 +21,11 @@ FIXTURE = PurePath("@@FIXTURE@@")
 BOTH = ["grype", "osv-scanner"]
 # Neither Syft nor OSV-Scanner reads PEP 621 dependencies; the Python plugin fills this (phase 6).
 NO_SOURCE = {"python-pyproject-app"}
+# Vulnerability half of s3 only; leaks have their own tests (test_s3_leaks.py).
+S3_CFG: dict[str, Any] = {
+    "scanners": {"db_cache": ".cache/db", "db_max_age_days": 1},
+    "leaks": {"enabled": False},
+}
 
 
 def _raw(tool: str, name: str) -> bytes | None:
@@ -339,7 +344,7 @@ def _fail(code: int, err: str = "boom") -> proc.ProcResult:
 def test_risks_merges_records_and_records_the_snapshot(setup: dict[str, Any]) -> None:
     """Both scanners ok: findings merged, snapshot hashes in raw/db_versions.json, raw output byte-equal."""
     run = setup["run"]
-    res = s3_risks.risks(run, {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(run, S3_CFG)
     assert res.status == "ok" and res.counts["vulns"] == 13 and res.counts["both"] == 13
     assert res.db == dbcache.versions(setup["snap"])
     assert S3Result.model_validate_json((run.root / "steps" / "s3.json").read_text(encoding="utf-8")) == res
@@ -358,7 +363,7 @@ def test_risks_merges_records_and_records_the_snapshot(setup: dict[str, Any]) ->
 def test_one_failing_scanner_is_inconclusive_and_keeps_the_other(setup: dict[str, Any]) -> None:
     """Grype failing leaves OSV-Scanner's findings visible; the step is inconclusive, never ok."""
     setup["answers"]["grype"] = [_fail(1)]
-    res = s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(setup["run"], S3_CFG)
     assert res.status == "inconclusive"
     assert res.vulns and all(v.found_by == ["osv-scanner"] for v in res.vulns)
     assert any(n.startswith("grype failed") for n in res.notes)
@@ -368,7 +373,7 @@ def test_both_scanners_failing_is_failed(setup: dict[str, Any]) -> None:
     """No scanner result: status failed with zero findings, never a clean ok."""
     setup["answers"]["grype"] = [_fail(1)]
     setup["answers"]["osv"] = [_fail(127)]
-    res = s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(setup["run"], S3_CFG)
     assert res.status == "failed" and res.vulns == []
 
 
@@ -376,7 +381,7 @@ def test_missing_osv_database_is_fetched_then_rescanned(setup: dict[str, Any]) -
     """Exit 127 for a missing ecosystem database: fill the snapshot once, scan again offline."""
     good = setup["answers"]["osv"][0]
     setup["answers"]["osv"] = [_fail(127, dbcache.MISSING_OSV_DB), good]
-    res = s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(setup["run"], S3_CFG)
     assert setup["calls"]["fill"] == [setup["snap"]]
     assert [c[2] for c in setup["calls"]["osv"]] == [False, False]
     assert res.status == "ok" and res.counts["both"] == 13
@@ -386,7 +391,7 @@ def test_missing_osv_database_is_fetched_then_rescanned(setup: dict[str, Any]) -
 def test_no_package_source_is_ok_with_a_note(setup: dict[str, Any]) -> None:
     """OSV-Scanner exit 128 'No package sources found' is a clean scan of nothing, recorded as such."""
     setup["answers"]["osv"] = [_fail(128, s3_risks.NO_SOURCE)]
-    res = s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(setup["run"], S3_CFG)
     osv = next(s for s in res.scans if s.tool == "osv-scanner")
     assert osv.status == "ok" and osv.note and osv.evidence is None
     assert res.status == "ok"
@@ -395,7 +400,7 @@ def test_no_package_source_is_ok_with_a_note(setup: dict[str, Any]) -> None:
 def test_not_run_without_inventory(setup: dict[str, Any]) -> None:
     """s2 not ok: s3 is not_run and no scanner starts."""
     setup["run"].write_step("s2", S2Result(status="not_run"))
-    res = s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(setup["run"], S3_CFG)
     assert res.status == "not_run" and setup["calls"]["grype"] == [] == setup["calls"]["osv"]
 
 
@@ -407,7 +412,7 @@ def test_not_run_without_snapshot(setup: dict[str, Any], monkeypatch: pytest.Mon
         raise dbcache.DbError("grype db update exit 1")
 
     monkeypatch.setattr(s3_risks.dbcache, "current", no_db)
-    res = s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(setup["run"], S3_CFG)
     assert res.status == "not_run" and "grype db update" in res.notes[0]
     assert setup["calls"]["grype"] == []
 
@@ -416,7 +421,7 @@ def test_raw_output_is_never_replaced(setup: dict[str, Any]) -> None:
     """An existing raw/grype.json stops s3 (write-once) and keeps its bytes."""
     setup["run"].write_raw("grype.json", b"{}")
     with pytest.raises(FileExistsError):
-        s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+        s3_risks.risks(setup["run"], S3_CFG)
     assert setup["run"].raw_path("grype.json").read_bytes() == b"{}"
 
 
@@ -432,7 +437,7 @@ def test_scanner_error_with_output_is_failed(setup: dict[str, Any]) -> None:
     """OSV-Scanner exit 127 still prints an empty result; that is a failed scan, never a clean one."""
     empty = b'{"results": [], "experimental_config": {}}'
     setup["answers"]["osv"] = [proc.ProcResult((), 127, empty, "Error during extraction", 0.0)]
-    res = s3_risks.risks(setup["run"], {"scanners": {"db_cache": ".cache/db", "db_max_age_days": 1}})
+    res = s3_risks.risks(setup["run"], S3_CFG)
     osv = next(s for s in res.scans if s.tool == "osv-scanner")
     assert osv.status == "failed" and osv.evidence is not None and res.status == "inconclusive"
 

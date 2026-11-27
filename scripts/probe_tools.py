@@ -248,24 +248,6 @@ FIXTURE_STAGES: dict[str, FixtureStage] = {
 STAGES = ("db", *FIXTURE_STAGES)
 
 
-# Gitleaks fields kept for the target run (DESIGN.md Task 2b allow-list); Secret, Match, Message dropped.
-GITLEAKS_FIELDS = (
-    "RuleID",
-    "Description",
-    "File",
-    "StartLine",
-    "EndLine",
-    "StartColumn",
-    "EndColumn",
-    "Commit",
-    "Date",
-    "Tags",
-    "Fingerprint",
-    "Entropy",
-    "Link",
-)
-
-
 def probe_target(url: str, ref: str, day: str, out: Path) -> dict[str, Any]:
     """Clone url at ref and run all four tools on it like on a fixture; write raw output to out/."""
     if not url.startswith("https://github.com/"):
@@ -320,7 +302,7 @@ def probe_target(url: str, ref: str, day: str, out: Path) -> dict[str, Any]:
         if res.stdout:
             (out / name).write_text(scrub(res.stdout.decode("utf-8"), src), encoding="utf-8")
     found = json.loads(gl.stdout) if gl.stdout else []
-    leaks = [{k: f[k] for k in GITLEAKS_FIELDS if k in f} for f in found]
+    leaks = [{k: f[k] for k in scanners.GITLEAKS_FIELDS if k in f} for f in found]
     (out / "gitleaks.json").write_text(scrub(json.dumps(leaks, indent=1), src), encoding="utf-8")
     exits = {"syft": syft.exit_code, "grype": grype.exit_code, "osv": osv.exit_code, "gitleaks": gl.exit_code}
     facts = {"url": url, "ref": ref, "commit": commit, "day": day, "exit": exits}

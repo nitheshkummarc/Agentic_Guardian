@@ -2,6 +2,7 @@
 
 import json
 import re
+import tomllib
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from guardian.core.models import (
     S2Result,
     S3Result,
     S4Result,
+    Secret,
     StepStatus,
     Vuln,
 )
@@ -30,6 +32,9 @@ BANDS: tuple[Band, ...] = ("critical", "high", "medium", "low")
 VERSION_FACTORS = ("severity", "exploitability", "fix_availability")
 CAPPED: dict[Grade, Grade] = {"verified": "inferred", "heuristic": "inferred"}
 INTEL_ROOT = workspace.ROOT / ".cache" / "intel"
+SECRET_SEVERITY = tomllib.loads(
+    (workspace.ROOT / "guardian" / "rules" / "secret_severity.toml").read_text(encoding="utf-8")
+)
 # Advisory ids are data (design rule 7); only well-formed CVE ids reach the EPSS query.
 CVE = re.compile(r"CVE-\d{4}-\d{4,}")
 
@@ -177,6 +182,50 @@ def score_vuln(
     )
 
 
+def score_secret(k: Secret, *, cfg: Mapping[str, Any]) -> Priority:
+    """Score one committed secret: severity map, exploitability prior, exposure by place, rotation (D60)."""
+    kind = cfg["score"]["kinds"]["secret"]
+    label = SECRET_SEVERITY["rules"].get(k.rule)
+    severity = label or SECRET_SEVERITY["default"]
+    where = "test_or_docs" if k.test_or_docs else "head" if k.at_head else "history_only"
+    place = {"test_or_docs": "test or docs path", "head": "at HEAD", "history_only": "only in git history"}
+    parts: dict[str, tuple[float, Grade, str, list[str]]] = {
+        "severity": (
+            kind["label_severity"][severity],
+            "heuristic",
+            f"{k.rule}: {severity}" + ("" if label else " (not in the map: default)"),
+            k.evidence,
+        ),
+        "exploitability": (
+            kind["priors"]["exploitability"],
+            "unknown",
+            "may still be active; not verified (live verification off, D7): prior",
+            [],
+        ),
+        "exposure": (kind["exposure"][where], "verified", place[where], k.evidence),
+        "fix_availability": (1.0, "heuristic", "rotate the credential and remove it (manual plan)", []),
+    }
+    factors = [
+        Factor(
+            name=n, weight=w, value=parts[n][0], grade=parts[n][1], basis=parts[n][2], evidence=parts[n][3]
+        )
+        for n, w in kind["weights"].items()
+    ]
+    score = round(sum(f.weight * f.value for f in factors), 1)
+    return Priority(
+        finding=k.id,
+        kind="secret",
+        score=score,
+        raw_score=score,
+        band=band(score, cfg["score"]["bands"]),
+        confidence=sum(f.weight for f in factors if f.grade != "unknown"),
+        confirmed=True,
+        kev=None,
+        overrides=[],
+        factors=factors,
+    )
+
+
 def _keep(run: workspace.Run, store: evidence.Store, name: str, data: bytes, info: dict[str, Any]) -> str:
     """Write raw/intel/<name> once and return its evidence id."""
     path = run.write_raw(f"intel/{name}", data)
@@ -231,7 +280,7 @@ def _basis(p: Priority, name: str) -> str:
 
 
 def counts(priorities: list[Priority]) -> dict[str, int]:
-    """Count findings per band, KEV-listed, EPSS-scored, no CVE, label or no severity, and unconfirmed."""
+    """Count findings per band, KEV, EPSS-scored, no CVE, label or no severity, unconfirmed and secrets."""
     out = {"findings": len(priorities)}
     for b in (*BANDS, "info"):
         out[f"band_{b}"] = sum(p.band == b for p in priorities)
@@ -243,6 +292,7 @@ def counts(priorities: list[Priority]) -> dict[str, int]:
         _basis(p, "severity").startswith("no CVSS score and no label") for p in priorities
     )
     out["unconfirmed"] = sum(not p.confirmed for p in priorities)
+    out["secrets"] = sum(p.kind == "secret" for p in priorities)
     return out
 
 
@@ -268,6 +318,7 @@ def prioritise(
     priorities = [
         score_vuln(v, comps.get(v.purl), kev=kev, epss=epss, cfg=cfg, evidence_ids=eids) for v in s3.vulns
     ]
+    priorities += [score_secret(k, cfg=cfg) for k in s3.secrets]
     priorities.sort(key=lambda p: (-p.score, p.finding))
     notes = [
         f"{s.name} unavailable: {s.note}; exploitability uses the prior"
@@ -275,7 +326,7 @@ def prioritise(
         if s.status == "failed"
     ]
     if s3.status == "inconclusive":
-        notes.append("s3 inconclusive: findings from one scanner only")
+        notes.append("s3 inconclusive: a scan did not finish, so findings may be missing")
     status: StepStatus = "inconclusive" if notes else "ok"
     return _finish(
         run,

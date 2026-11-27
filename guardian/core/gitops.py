@@ -71,3 +71,42 @@ def scan_clone(snapshot_dir: Path, dest: Path) -> Path:
     """Make a no-checkout clone sharing snapshot_dir's objects: no working files, same HEAD."""
     _git("clone", "-q", "--no-checkout", "--shared", "--", str(snapshot_dir), str(dest))
     return dest
+
+
+def head_tree(src: Path, dest: Path) -> Path:
+    """Make a HEAD tree of src without its root .gitleaksignore (D41): sparse checkout, or a filtered copy."""
+    if (src / ".git").exists():
+        _git(*_CLONE, "--no-checkout", "--shared", "--", str(src), str(dest))
+        _git("sparse-checkout", "set", "--no-cone", "/*", "!/.gitleaksignore", cwd_repo=dest)
+        _git("checkout", "-q", cwd_repo=dest)
+        return dest
+    shutil.copytree(
+        src, dest, symlinks=False, ignore=lambda d, names: {".gitleaksignore"} if Path(d) == src else set()
+    )
+    return dest
+
+
+def commit_count(repo: Path) -> int:
+    """Return the number of commits reachable from HEAD."""
+    return int(_git("rev-list", "--count", "HEAD", cwd_repo=repo))
+
+
+def tracked_paths(repo: Path) -> list[str]:
+    """Return the files tracked at HEAD, as git spells them."""
+    return [p for p in _git("-c", "core.quotepath=false", "ls-files", cwd_repo=repo).splitlines() if p]
+
+
+def added_paths(repo: Path) -> set[str]:
+    """Return every path ever added in the history of HEAD."""
+    out = _git(
+        "-c", "core.quotepath=false", "log", "--format=", "--name-only", "--diff-filter=A", cwd_repo=repo
+    )
+    return {p for p in out.splitlines() if p}
+
+
+def show_head(repo: Path, path: str) -> str | None:
+    """Return the text of path at HEAD, or None when HEAD does not have it."""
+    try:
+        return _git("show", f"HEAD:{path}", cwd_repo=repo)
+    except GitError:
+        return None

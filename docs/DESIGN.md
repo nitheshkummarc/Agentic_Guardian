@@ -1,18 +1,23 @@
-# Supply Guardian: design v3.7
+# Supply Guardian: design v3.8
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0, 1 and 2a done; phase 2b next; progress per phase in `docs/verification/`.
+- **Status:** phases 0, 1 and 2a done; phase 2b in progress (leaks committed; signals next); progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
-## What changed from v3.6
+## What changed from v3.7
 
 Earlier changes are in `CHANGELOG.md`.
 
 | Change | Section |
 |---|---|
+| Secret kind values the design left open, chosen by the owner: severity labels at the vuln midpoints (`[score.kinds.secret.label_severity]`); exploitability is the prior 0.6, graded unknown, because live verification is off (D7); fix availability 1.0, heuristic (rotation is always possible, manual plan) | 3 (Task 3), 10, 13 D60 |
+| A history cap (`max_history_commits`) leaves secrets added in older commits unscanned although they are still at HEAD; a capped scan also runs the HEAD-only scan. Gitleaks 8.30.1 decodes by default (`--max-decode-depth` 5), so encoded secrets are found | 3 (Task 2b) |
+| `contract/test_secret_never_stored` covers every file Guardian writes under `runs/<id>/`; `src/` and `base/` are the analysed copies themselves | 3 (Task 2b), 11 |
+
+---|---|
 | s4 `vuln` values the design left open, chosen by the owner: label severity at the midpoint of its CVSS 3.1 range; exposure dev 0.3, production 0.8, production and internet-facing 1.0; confidence is the weight of factors not graded unknown; a scanner-chosen version caps version-dependent grades at inferred and is marked unconfirmed; EPSS is the highest across a finding's CVEs; below `low` is band `info` | 3 (Task 3), 10, 13 D59 |
 | Reachability levels from the plugin's source search: R1 imported 0.5, R2 the advisory's function used 0.8, R3 that function called in a request handler with user input 1.0; R0 (no app file imports it) 0.1 only for a direct dependency and never for a KEV-listed finding; anything else uses the prior. A KEV-listed finding at R1 to R3 gets the Critical floor | 3 (Task 3), 10, 13 D12, D13 |
 
@@ -127,7 +132,7 @@ The hackathon statement asks for an agentic AI that can discover, detect, priori
 - **History mode** (the default, `scan_history = true`):
   - Make `git clone --no-checkout --shared <snapshot> <scan dir>`. It has no working-tree files and shares objects, so it costs almost no I/O.
   - Run `gitleaks git <scan dir>`.
-  - Git mode scans every commit's patch, so content at HEAD is covered.
+  - Git mode scans every commit's patch, so content at HEAD is covered when the whole history is scanned. With `max_history_commits` reached, Gitleaks scans only the newest commits, and a secret added earlier but still at HEAD would be missed, so a capped scan also runs the HEAD-only mode below (found by the phase 2b probe).
 - **HEAD-only mode:** make a sparse checkout of the snapshot that excludes `/.gitleaksignore`, then run `gitleaks dir`.
 - **Phase 0 confirms** that `gitleaks git` works on a no-checkout clone, and that a planted `.gitleaksignore`, `.gitleaks.toml` and `gitleaks:allow` hide nothing.
 
@@ -138,7 +143,8 @@ The hackathon statement asks for an agentic AI that can discover, detect, priori
   - `Secret` is read once to derive the vendor prefix, then discarded.
   - `Line` is already excluded from JSON by Gitleaks (`json:"-"`).
 - **Masking rule:** show a known non-secret vendor prefix (`AKIA`, `ghp_`, `xoxb-`) when the rule has one, otherwise nothing. No hash of the secret is stored, because hashes of low-entropy secrets can be guessed.
-- **Proof:** a planted-secret test shows the value appears nowhere under `runs/<id>/`.
+- **Proof:** a planted-secret test shows the value appears in no file Guardian writes under `runs/<id>/` (`src/` and `base/` are the analysed copies themselves; the scan clone is deleted after the scan).
+- **At HEAD or history only:** while `Secret` is in memory, the wrapper checks whether the file at HEAD still contains it; only the yes or no is kept.
 
 **Other places:**
 - `rules/files.py` flags committed `.env`, private-key and credential files by name, and secrets in Dockerfile `ARG`/`ENV` and workflow files.
@@ -146,7 +152,7 @@ The hackathon statement asks for an agentic AI that can discover, detect, priori
 - A shallow clone is reported as "history not scanned". `max_history_commits` and `--max-target-megabytes` bound the work.
 
 **Trade-offs:**
-- Pattern scanners give false positives (tests, examples) and miss secrets that match no rule or are encoded; Gitleaks decoding is off by default (`--max-decode-depth 0`).
+- Pattern scanners give false positives (tests, examples) and miss secrets that match no rule; Gitleaks 8.30.1 decodes encoded text by default (`--max-decode-depth` 5, checked 2026-11-27), and commit messages are not scanned.
 - Without live verification the report says "may be active", never "is active".
 - Dropping `Match` means a reviewer opens the file at the stored line to see context.
 - The fix is always manual: rotate or revoke first, then consider removing it from history. The tool never rewrites history, never opens the sandbox and never opens a PR for a secret finding.
@@ -183,7 +189,9 @@ Every factor is a value from 0 to 1 with a grade: verified, heuristic, inferred 
 
 **Kind `secret`:**
 - **Formula:** `40 severity + 20 exploitability + 30 exposure + 10 fix_availability`. There is no reachability factor.
-- **Severity:** from our own map `rules/secret_severity.toml`, keyed by Gitleaks rule id, with a default of medium. Gitleaks rules have no severity field.
+- **Severity:** from our own map `rules/secret_severity.toml`, keyed by Gitleaks rule id (and our `rules/files.py` rule ids), with a default of medium, graded heuristic. Gitleaks rules have no severity field. Labels take the vuln midpoints (`[score.kinds.secret.label_severity]`).
+- **Exploitability:** the prior 0.6, graded unknown: a leaked credential may still work, and live verification is off for good (D7).
+- **Fix availability:** 1.0, graded heuristic: rotating and removing a credential is always possible (manual plan, never auto-fixed).
 - **Exposure:**
 
   | Where the secret is | Value |
@@ -783,6 +791,15 @@ exploitability = 20
 exposure = 30
 fix_availability = 10
 
+[score.kinds.secret.label_severity]
+critical = 0.95
+high = 0.8
+medium = 0.55
+low = 0.2
+
+[score.kinds.secret.priors]
+exploitability = 0.6
+
 [score.kinds.secret.exposure]
 head = 1.0
 history_only = 0.6
@@ -872,7 +889,7 @@ draft = true
 | `contract/test_broken_package` | a broken plugin is reported and the run finishes |
 | `contract/test_no_language_in_core` | AST check: `core`, `steps`, `rules`, `agents` never import a plugin or use a plugin name as a literal |
 | `contract/test_only_http_approves` | only `routes_approval.py` records A1, A2 and B |
-| `contract/test_secret_never_stored` | planted fake secrets in files, commit messages and history never appear under `runs/<id>/` |
+| `contract/test_secret_never_stored` | planted fake secrets in files, commit messages and history never appear in any file Guardian writes under `runs/<id>/` (`src/` and `base/` are the analysed copies) |
 | `contract/test_scores_unchanged_by_agents` | scores identical with agents on, off and failing |
 | `contract/test_config_sweep` | hostile `osv-scanner.toml`, `.syft.yaml`, `.grype.yaml` (with ignore rules), `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow`, `.npmrc`, `pip.conf` and `.gitignore` in the fixture (and in the working directory) hide nothing |
 | `contract/test_config_sanity` | each weight table sums to 100; every table holds one kind of value |
@@ -992,6 +1009,7 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D57 | CVSS score per finding | Store every score with tool, source, version and vector; choose the publisher's own score, then NVD primary, then others; CVSS 3.x before 4.0 before 2.0; OSV-Scanner `max_severity` last | Highest score any tool gave | The maximum biases upward and mixes CVSS versions (debug GHSA-gxpj-cx7g-858c: GHSA 3.7 in CVSS 3.1, NVD 5.3 in CVSS 3.0); the publisher's score is what its advisory page shows | A run can still mix 3.1 and 4.0 when a publisher gives only 4.0 (urllib3 GHSA-gm62-xv2j-4w53); the report shows every score | A CVSS 4.0 to 3.1 mapping or a single-version policy is needed |
 | D58 | OSV-Scanner network and code execution | `--no-resolve --no-call-analysis all` on every run | Defaults (resolution and Go call analysis on) | Resolution queries deps.dev and registries at scan time, so results depend on the day and the network, not the snapshot (D20), and deps.dev is opt-in (D4); call analysis builds the analysed code on the host | Manifest-only ecosystems lose OSV-Scanner's transitive packages (hostile-config: certifi, idna, urllib3; maven-app: log4j-api) | A plugin or the D4 path supplies transitive data, labelled |
 | D59 | Unknowns and unconfirmed versions in s4 | Confidence = weight of factors not graded unknown (0 to 100); a scanner-chosen version caps version-dependent grades at inferred, leaves them out of confidence and is marked unconfirmed; label severity at CVSS 3.1 range midpoints; vuln exposure dev 0.3, production 0.8, production and internet-facing 1.0 | Grade-weighted confidence; a Medium cap for scanner-chosen versions; range bounds for labels | Plain and checkable: a reader can add the weights; the formula stays one formula; midpoints neither over- nor under-rank a label; exposure values mirror the signal kind's package values | A heuristic factor does not lower confidence; a scanner-chosen finding can still rank High | Labelled outcomes allow calibration |
+| D60 | Secret kind values | Severity labels at the vuln midpoints; exploitability the prior 0.6, unknown; fix availability 1.0, heuristic | Exploitability 1.0 or per rule type; numbers in the map | Live verification is off (D7), so whether a token still works is unknown, and unknown lowers confidence; one label scale for all kinds | Every secret's confidence is at most 80 | Verification becomes possible without sending the secret out |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

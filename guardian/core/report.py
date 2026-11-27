@@ -21,6 +21,7 @@ from guardian.core.models import (
     S3Result,
     S4Result,
     Score,
+    SecretFinding,
     StepLine,
 )
 
@@ -89,7 +90,9 @@ def build(run: workspace.Run) -> Report:
     order = {p.finding: i for i, p in enumerate(s4.priorities)} if s4 else {}
     vulns = sorted(vulns, key=lambda v: (order.get(v.id, len(order)), v.id))
     findings = [Finding(vuln=v, priority=scored.get(v.id), path=route.get(v.purl, [])) for v in vulns]
-    cited = {e for v in vulns for e in v.evidence}
+    leaks = sorted(s3.secrets if s3 else [], key=lambda k: (order.get(k.id, len(order)), k.id))
+    secrets = [SecretFinding(secret=k, priority=scored.get(k.id)) for k in leaks]
+    cited = {e for v in vulns for e in v.evidence} | {e for k in leaks for e in k.evidence}
     cited |= {e for p in scored.values() for f in p.factors for e in f.evidence}
     cited |= {s.evidence for s in (s4.intel if s4 else []) if s.evidence}
     store = evidence.Store(run.root / "evidence.jsonl")
@@ -105,6 +108,7 @@ def build(run: workspace.Run) -> Report:
         intel=s4.intel if s4 else [],
         db=s3.db if s3 else None,
         findings=findings,
+        secrets=secrets,
         evidence={e: _evidence(store, e) for e in sorted(cited)},
         audit_checked=log.is_file(),
         audit_broken=audit.verify(log) if log.is_file() else None,
@@ -195,25 +199,53 @@ def _evidence_items(ids: list[str], refs: dict[str, EvidenceRef]) -> str:
     return "".join(items)
 
 
+def _score_head(fid: str, p: Priority | None) -> str:
+    """Return the band, score, confidence and overrides line of one finding."""
+    if p is None:
+        return '<p class="score">not scored (s4 did not run)</p>'
+    raw = _k(f"f.{fid}.raw_score", p.raw_score)
+    overrides = f" Overrides: {escape(', '.join(p.overrides))} (raw {raw})." if p.overrides else ""
+    return (
+        f'<p class="score">{_band(p.band)} score {_k(f"f.{fid}.score", p.score)} of 100, '
+        f"confidence {_k(f'f.{fid}.confidence', p.confidence)} of 100.{overrides}</p>"
+    )
+
+
+def _factors(p: Priority | None) -> str:
+    """Return the score factor table, or nothing when not scored."""
+    if p is None:
+        return ""
+    return (
+        '<div class="scroll"><table><caption>Score factors</caption>'
+        "<tr><th>Factor</th><th>Weight</th><th>Value</th><th>Grade</th><th>Basis</th></tr>"
+        f"{_factor_rows(p)}</table></div>"
+    )
+
+
+def _secret(s: SecretFinding, refs: dict[str, EvidenceRef]) -> str:
+    """Return one secret's section: where it is, rule, vendor prefix only, score and evidence."""
+    k, p = s.secret, s.priority
+    place = "at HEAD" if k.at_head else "history only, not at HEAD"
+    if k.test_or_docs:
+        place += ", in a test or docs path"
+    line = f" line {k.line}" if k.line is not None else ""
+    return (
+        f'<section class="finding" id="{escape(k.id)}"><h3>{escape(k.id)} {escape(k.rule)} in '
+        f"<code>{escape(k.file)}</code>{line}</h3>{_score_head(k.id, p)}"
+        f"<dl><dt>Found by</dt><dd>{escape(k.tool)}: {escape(k.description)}</dd>"
+        f"<dt>Where</dt><dd>{escape(place)}</dd>"
+        f"<dt>Commit</dt><dd>{escape(k.commit[:12]) if k.commit else 'none recorded'}</dd>"
+        f"<dt>Shown value</dt><dd>{'prefix ' + escape(k.prefix) if k.prefix else 'nothing (no known prefix)'}"
+        "; the value itself is never stored</dd></dl>"
+        f"{_factors(p)}<h4>Evidence</h4><ul>{_evidence_items(k.evidence, refs)}</ul></section>"
+    )
+
+
 def _finding(f: Finding, refs: dict[str, EvidenceRef]) -> str:
     """Return one finding's section."""
     v, p = f.vuln, f.priority
     fid = v.id
-    if p is None:
-        head = '<p class="score">not scored (s4 did not run)</p>'
-        factors = ""
-    else:
-        raw = _k(f"f.{fid}.raw_score", p.raw_score)
-        overrides = f" Overrides: {escape(', '.join(p.overrides))} (raw {raw})." if p.overrides else ""
-        head = (
-            f'<p class="score">{_band(p.band)} score {_k(f"f.{fid}.score", p.score)} of 100, '
-            f"confidence {_k(f'f.{fid}.confidence', p.confidence)} of 100.{overrides}</p>"
-        )
-        factors = (
-            '<div class="scroll"><table><caption>Score factors</caption>'
-            "<tr><th>Factor</th><th>Weight</th><th>Value</th><th>Grade</th><th>Basis</th></tr>"
-            f"{_factor_rows(p)}</table></div>"
-        )
+    head, factors = _score_head(fid, p), _factors(p)
     # R3-5: a scanner-chosen version never reads as installed.
     unconfirmed = (
         '<p class="warn">Version chosen by the scanner, not confirmed installed.</p>'
@@ -269,11 +301,31 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dd{margin:
 """
 
 
-def _overview_score(f: Finding) -> str:
-    """Return the band and score cell of the findings table."""
-    if f.priority is None:
+def _overview_score(fid: str, p: Priority | None) -> str:
+    """Return the band and score cell of a findings or secrets table."""
+    if p is None:
         return "not scored"
-    return f"{_band(f.priority.band)} {_k(f'o.{f.vuln.id}.score', f.priority.score)}"
+    return f"{_band(p.band)} {_k(f'o.{fid}.score', p.score)}"
+
+
+def _secrets_part(r: Report) -> str:
+    """Return the secrets table and sections; values are never shown, only a vendor prefix."""
+    if not r.secrets:
+        return "<h2>Secrets</h2><p>No committed secret found, or the leak scan did not run (see Steps).</p>"
+    rows = "".join(
+        f'<tr><td><a href="#{escape(s.secret.id)}">{escape(s.secret.id)}</a></td>'
+        f"<td>{_overview_score(s.secret.id, s.priority)}</td>"
+        f"<td>{escape(s.secret.rule)}</td><td><code>{escape(s.secret.file)}</code></td>"
+        f"<td>{'HEAD' if s.secret.at_head else 'history only'}</td></tr>"
+        for s in r.secrets
+    )
+    return (
+        "<h2>Secrets</h2><p>Values are never stored or shown; a known vendor prefix is the most kept. "
+        "Rotate each credential and remove it; history keeps it until rewritten.</p>"
+        '<div class="scroll"><table><tr><th>Secret</th><th>Band and score</th><th>Rule</th><th>File</th>'
+        f"<th>Where</th></tr>{rows}</table></div>"
+        f"{''.join(_secret(s, r.evidence) for s in r.secrets)}"
+    )
 
 
 def render(r: Report) -> str:
@@ -312,7 +364,7 @@ def render(r: Report) -> str:
     )
     rows = "".join(
         f'<tr><td><a href="#{escape(f.vuln.id)}">{escape(f.vuln.id)}</a></td>'
-        f"<td>{_overview_score(f)}</td>"
+        f"<td>{_overview_score(f.vuln.id, f.priority)}</td>"
         f"<td>{escape(_short(f.vuln.purl))}</td><td>{escape(f.vuln.advisory)}</td>"
         f"<td>{'KEV' if f.priority and f.priority.kev else ''}</td>"
         f"<td>{escape(', '.join(f.vuln.fixed_in[:2]) or 'none listed')}</td></tr>"
@@ -349,6 +401,7 @@ def render(r: Report) -> str:
         "<tr><th>Finding</th><th>Band and score</th>"
         f"<th>Package</th><th>Advisory</th><th>KEV</th><th>Fixed in</th></tr>{rows}</table></div>"
         f"{''.join(_finding(f, r.evidence) for f in r.findings)}"
+        f"{_secrets_part(r)}"
         f"<h2>Integrity</h2><p>{audit_line}</p>"
     )
     return (

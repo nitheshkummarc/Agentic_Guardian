@@ -299,3 +299,43 @@ def _esc(text: str) -> str:
     import html
 
     return html.escape(text)
+
+
+def test_secrets_section_shows_where_rule_and_prefix_only(tmp_path: Path) -> None:
+    """Each secret shows file, line, rule, HEAD or history, prefix and score; numbers equal steps/*.json."""
+    from guardian.core.models import Secret
+
+    run = make_run(tmp_path, "npm-app", steps=("s2", "s3"))
+    s3 = run.read_step("s3", S3Result)
+    s3.secrets = [
+        Secret(
+            id="K0001",
+            rule="github-pat",
+            tool="gitleaks",
+            description="GitHub PAT",
+            file=".env",
+            line=1,
+            commit="abc1234",
+            date=None,
+            at_head=False,
+            test_or_docs=False,
+            prefix="ghp_",
+            fingerprint=None,
+            entropy=4.1,
+            tags=[],
+            evidence=["E0003"],
+        )
+    ]
+    run.write_step("s3", s3)
+    s4_prioritise.prioritise(
+        run, config.load(), today=DAY, transport=FakeFeeds().transport(), intel_root=tmp_path / "intel"
+    )
+    s8_report.report(run)
+    html = (run.root / "report.html").read_text(encoding="utf-8")
+    block = _finding_block(html, "K0001")
+    assert ".env" in block and "github-pat" in block and "ghp_" in block and "history only" in block
+    parser = Numbers()
+    parser.feed(html)
+    assert "f.K0001.score" in parser.found
+    for key, text in parser.found.items():
+        assert float(text) == steps_value(run.root, key), key

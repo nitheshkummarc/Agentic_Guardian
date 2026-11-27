@@ -1,14 +1,26 @@
-"""s3 risks: Grype and OSV-Scanner on the dated database snapshot, merged by shared advisory ids (D5)."""
+"""s3 risks: Grype and OSV-Scanner on the dated snapshot, merged (D5); Gitleaks and file rules."""
 
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from pathlib import PurePath
-from typing import Any
+from pathlib import Path, PurePath
+from typing import Any, Literal
 
-from guardian.core import binaries, dbcache, evidence, identity, pipeline, proc, scanners, workspace
-from guardian.core.models import Component, S2Result, S3Result, ScanRun, Score, Severity, StepStatus, Vuln
+from guardian.core import binaries, dbcache, evidence, gitops, identity, pipeline, proc, scanners, workspace
+from guardian.core.models import (
+    Component,
+    S1Result,
+    S2Result,
+    S3Result,
+    ScanRun,
+    Score,
+    Secret,
+    Severity,
+    StepStatus,
+    Vuln,
+)
+from guardian.rules import files
 
 GRYPE, OSV = "grype", "osv-scanner"
 RAW = {GRYPE: "grype.json", OSV: "osv.json"}
@@ -322,12 +334,25 @@ def _keep(
 
 
 def risks(run: workspace.Run, cfg: dict[str, Any], today: date | None = None) -> S3Result:
-    """Run s3 vulnerabilities and write steps/s3.json; not_run without an inventory or a snapshot."""
+    """Run s3: vulnerabilities on the snapshot, leaks in files and history; write steps/s3.json."""
+    store = evidence.Store(run.root / "evidence.jsonl")
+    res = _vulnerabilities(run, cfg, store, today)
+    leak_status, secrets, leak_scans, leak_notes = leaks(run, cfg, store)
+    res.secrets, res.scans, res.notes = secrets, res.scans + leak_scans, res.notes + leak_notes
+    res.counts.update(secret_counts(secrets))
+    # Leaks switched off by config do not change the status; a leak scan that ran does.
+    parts = [res.status, leak_status] if cfg["leaks"]["enabled"] else [res.status]
+    res.status = parts[0] if len(set(parts)) == 1 else "inconclusive"
+    return _finish(run, res)
+
+
+def _vulnerabilities(
+    run: workspace.Run, cfg: dict[str, Any], store: evidence.Store, today: date | None
+) -> S3Result:
+    """Scan with Grype and OSV-Scanner and merge; not_run without an inventory or a snapshot."""
     s2 = run.read_step("s2", S2Result)
     if s2.status != "ok":
-        return _finish(
-            run, S3Result(status="not_run", notes=[f"s2 status {s2.status}: no inventory to scan"])
-        )
+        return S3Result(status="not_run", notes=[f"s2 status {s2.status}: no inventory to scan"])
     sc = cfg["scanners"]
     try:
         snap = dbcache.current(
@@ -337,8 +362,7 @@ def risks(run: workspace.Run, cfg: dict[str, Any], today: date | None = None) ->
             run.root.parent,
         )
     except dbcache.DbError as e:
-        return _finish(run, S3Result(status="not_run", notes=[f"no vulnerability database snapshot: {e}"]))
-    store = evidence.Store(run.root / "evidence.jsonl")
+        return S3Result(status="not_run", notes=[f"no vulnerability database snapshot: {e}"])
     notes = []
     g_scan, g_doc = _keep(run, store, GRYPE, scanners.grype(run.raw_path("syft.json"), snap), ok=(0,))
     src = run.root / "src"
@@ -373,9 +397,185 @@ def risks(run: workspace.Run, cfg: dict[str, Any], today: date | None = None) ->
     ok = [s.status == "ok" for s in scans]
     status: StepStatus = "ok" if all(ok) else "inconclusive" if any(ok) else "failed"
     notes += [f"{s.tool} {s.status}: {s.note}" for s in scans if s.status != "ok"]
-    return _finish(
-        run, S3Result(status=status, vulns=vulns, scans=scans, db=db, counts=counts(vulns), notes=notes)
-    )
+    return S3Result(status=status, vulns=vulns, scans=scans, db=db, counts=counts(vulns), notes=notes)
+
+
+def leaks(
+    run: workspace.Run, cfg: dict[str, Any], store: evidence.Store
+) -> tuple[StepStatus, list[Secret], list[ScanRun], list[str]]:
+    """Scan the snapshot for secrets with Gitleaks and rules/files.py; keep no value (Task 2b)."""
+    lc = cfg["leaks"]
+    if not lc["enabled"]:
+        return "not_run", [], [], ["leaks not scanned: [leaks] enabled = false"]
+    s1 = run.root / "steps" / "s1.json"
+    snap = run.read_step("s1", S1Result).snapshot if s1.is_file() else None
+    src = run.root / "src"
+    if snap is None or not src.is_dir():
+        return "not_run", [], [], ["leaks not scanned: no snapshot"]
+    git = (src / ".git").exists()
+    history = lc["scan_history"] and git and snap.history == "full"
+    notes = []
+    if not history:
+        why = (
+            "[leaks] scan_history = false" if not lc["scan_history"] else "shallow clone" if git else "no git"
+        )
+        notes.append(f"history not scanned: {why}")
+    work = run.root / "work" / "leaks"
+    workspace.remove_tree(work)
+    ignore = work / "empty-ignore"  # -i target; never holds a .gitleaksignore (D41)
+    ignore.mkdir(parents=True)
+    texts: dict[str, str | None] = {}
+
+    def at_head(file: str, secret: str) -> bool:
+        """Return whether HEAD's copy of file still contains secret (git mode findings)."""
+        if file not in texts:
+            texts[file] = gitops.show_head(src, file)
+        text = texts[file]
+        return bool(secret) and text is not None and secret in text
+
+    version = binaries.load_lock()["gitleaks"].version
+    found: list[scanners.Leak] = []
+    scans: list[ScanRun] = []
+    try:
+        for mode, path, cap, note in _plan(src, work, history, lc["max_history_commits"], notes):
+            res = scanners.gitleaks(mode, path, ignore, lc["max_target_megabytes"], cap)
+            scan = ScanRun(
+                tool="gitleaks", version=version, exit_code=res.exit_code, status="failed", note=note
+            )
+            if res.exit_code == 0:
+                try:
+                    root = path if mode == "dir" else None
+                    found += scanners.gitleaks_findings(
+                        res.stdout, root, at_head if mode == "git" else _always
+                    )
+                    scan.status = "ok"
+                except (ValueError, KeyError) as e:
+                    scan.note = f"{note}; unreadable report: {type(e).__name__}"
+            else:
+                scan.note = f"{note}; exit {res.exit_code}: {(res.stderr or res.error).strip()[-300:]}"
+            scans.append(scan)
+    finally:
+        workspace.remove_tree(work)
+    if any(s.status == "ok" for s in scans):
+        raw = run.write_raw("gitleaks.json", json.dumps([f.fields for f in found], indent=1).encode())
+        info = {"tool": "gitleaks", "version": version, "sha256": evidence.sha256(raw)}
+        eid = store.add("tool_output", "raw/gitleaks.json", info)
+        for s in scans:
+            s.evidence = eid if s.status == "ok" else None
+    notes += [f"gitleaks {s.status}: {s.note}" for s in scans if s.status != "ok"]
+    ok = [s.status == "ok" for s in scans]
+    status: StepStatus = "ok" if all(ok) else "inconclusive" if any(ok) else "failed"
+    return status, _secrets(found, src, git, history, store), scans, notes
+
+
+def _plan(
+    src: Path, work: Path, history: bool, cap: int, notes: list[str]
+) -> list[tuple[Literal["git", "dir"], Path, int | None, str]]:
+    """Return the Gitleaks runs: git mode on a scan clone; HEAD dir mode when history is off or capped."""
+    plan: list[tuple[Literal["git", "dir"], Path, int | None, str]] = []
+    capped = False
+    if history:
+        total = gitops.commit_count(src)
+        capped = total > cap
+        scope = f"newest {cap} of {total} commits" if capped else f"{total} commits"
+        plan.append(
+            ("git", gitops.scan_clone(src, work / "history"), cap if capped else None, f"git mode, {scope}")
+        )
+        if capped:
+            notes.append(f"history capped: newest {cap} of {total} commits scanned; HEAD scanned in dir mode")
+    if not history or capped:
+        # A capped history misses older secrets still at HEAD (v3.8).
+        plan.append(("dir", gitops.head_tree(src, work / "head"), None, "dir mode, HEAD only"))
+    return plan
+
+
+def _always(file: str, secret: str) -> bool:
+    """Return True: a HEAD tree holds only HEAD content."""
+    return True
+
+
+def _secrets(
+    found: list[scanners.Leak], src: Path, git: bool, history: bool, store: evidence.Store
+) -> list[Secret]:
+    """Turn Gitleaks findings and rules/files.py hits into numbered secrets, one per place."""
+    out: dict[tuple[str, int | None, str], Secret] = {}
+    for leak in found:
+        f = leak.fields
+        key = (f.get("File", ""), f.get("StartLine"), f.get("RuleID", ""))
+        if key in out:
+            continue  # the same HEAD secret from the git and the dir scan
+        excerpt = {
+            "tool": "gitleaks",
+            "rule": key[2],
+            "file": key[0],
+            "line": key[1],
+            "commit": f.get("Commit"),
+        }
+        out[key] = Secret(
+            id="",
+            rule=key[2],
+            tool="gitleaks",
+            description=f.get("Description", ""),
+            file=key[0],
+            line=key[1],
+            commit=f.get("Commit") or None,
+            date=f.get("Date") or None,
+            at_head=leak.at_head,
+            test_or_docs=files.is_test_or_docs(key[0]),
+            prefix=leak.prefix,
+            fingerprint=f.get("Fingerprint"),
+            entropy=f.get("Entropy"),
+            tags=f.get("Tags") or [],
+            evidence=[store.add("secret_match", "raw/gitleaks.json", excerpt)],
+        )
+    head = gitops.tracked_paths(src) if git else _walk(src)
+    hits = files.file_hits(head, gitops.added_paths(src) if history else [])
+    for p in head:
+        if files.wants_content(p):
+            hits += files.content_hits(p, (src / p).read_text(encoding="utf-8", errors="replace"))
+    seen = {(s.file, s.line) for s in out.values() if s.at_head}
+    for h in hits:
+        if (h.file, h.line) in seen:
+            continue  # Gitleaks already found this line
+        excerpt = {"tool": "rules", "rule": h.rule, "file": h.file, "line": h.line, "detail": h.detail}
+        out[(h.file, h.line, h.rule)] = Secret(
+            id="",
+            rule=h.rule,
+            tool="rules",
+            description=h.detail,
+            file=h.file,
+            line=h.line,
+            commit=None,
+            date=None,
+            at_head=h.at_head,
+            test_or_docs=files.is_test_or_docs(h.file),
+            prefix=None,
+            fingerprint=None,
+            entropy=None,
+            tags=[],
+            evidence=[store.add("secret_match", f"src/{h.file}" if h.at_head else "git history", excerpt)],
+        )
+    secrets = sorted(out.values(), key=lambda s: (s.file, s.line or 0, s.rule))
+    for i, s in enumerate(secrets, 1):
+        s.id = f"K{i:04d}"
+    return secrets
+
+
+def _walk(src: Path) -> list[str]:
+    """Return every file under src (a target with no git), as posix paths."""
+    return sorted(p.relative_to(src).as_posix() for p in src.rglob("*") if p.is_file())
+
+
+def secret_counts(secrets: list[Secret]) -> dict[str, int]:
+    """Count secrets: all, at HEAD, only in history, in test or docs paths, and by tool."""
+    return {
+        "secrets": len(secrets),
+        "secrets_at_head": sum(s.at_head for s in secrets),
+        "secrets_history_only": sum(not s.at_head for s in secrets),
+        "secrets_test_or_docs": sum(s.test_or_docs for s in secrets),
+        "secrets_gitleaks": sum(s.tool == "gitleaks" for s in secrets),
+        "secrets_rules": sum(s.tool == "rules" for s in secrets),
+    }
 
 
 def _finish(run: workspace.Run, res: S3Result) -> S3Result:

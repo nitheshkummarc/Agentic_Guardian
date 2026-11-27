@@ -77,6 +77,15 @@ exploitability = 20
 exposure = 30
 fix_availability = 10
 
+[score.kinds.secret.label_severity]
+critical = 0.95
+high = 0.8
+medium = 0.55
+low = 0.2
+
+[score.kinds.secret.priors]
+exploitability = 0.6
+
 [score.kinds.secret.exposure]
 head = 1.0
 history_only = 0.6

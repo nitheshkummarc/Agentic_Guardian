@@ -53,6 +53,9 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-027 | fixed | 2a | prioritise vuln | Any advisory alias starting with `CVE-` went into the EPSS query string |
 | B-028 | fixed (gap named) | 2a | report | Dependency paths assumed every graph root is the app |
 | B-029 | fixed | 2a | report | Three report tests could not fail on the behaviour they named |
+| B-030 | fixed | 2b | leaks | Six leaks tests could not fail on the behaviour they named |
+| B-031 | fixed | 2b | leaks | DESIGN assumed a history cap still covers HEAD and that Gitleaks decoding is off |
+| B-032 | fixed | 2b | leaks | The s4 stage check still expected one priority per vulnerability only |
 
 ## Entries
 
@@ -405,4 +408,59 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: each test now holds data where the right and the wrong code differ.
 - Regression test: `test_scanner_chosen_version_reads_as_not_confirmed_with_unknown_path`, `test_override_shows_the_final_score_and_the_raw_one`, `test_unknown_factors_are_flagged_in_words`; each mutation now fails them.
 - Prevention: a test's data must separate the right answer from a plausible wrong one (break-to-prove, workflow 7b).
+
+## B-030: Six leaks tests could not fail on the behaviour they named
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2b, module leaks
+- Found by: break-to-prove (34 of 40 caught before the fixes)
+- Symptom: these mutations passed:
+  - the at-HEAD check reduced to "file exists at HEAD";
+  - the HEAD tree scanned with the repo's `.gitleaksignore` (and the snapshot scanned directly);
+  - the leak status left out of the s3 status;
+  - `${{` dropped from the literal check;
+  - the "only Dockerfiles and workflows" guard removed.
+- Root cause: weak tests in `tests/steps/test_s3_leaks.py` and `tests/rules/test_files.py`:
+  - planted-secrets never keeps a file at HEAD after removing its secret;
+  - in dir mode Gitleaks fingerprints use the absolute scan path with forward slashes, so the fixture's relative entry never matched either tree, and the first fix built the entry with backslashes;
+  - the failure test called `leaks()`, not `risks()`;
+  - the only `${{` value started with `$`;
+  - the "other file" text matched no rule.
+- Fix:
+  - a test replaces the secret line and commits, then expects history only;
+  - a test commits a `.gitleaksignore` listing the token's dir-mode fingerprint for both the snapshot and the scan tree (posix paths);
+  - a `risks()` test with vulnerabilities not run and leaks ok expects inconclusive;
+  - a `Bearer ${{ secrets.KEY }}` value;
+  - workflow-shaped text in a non-workflow file.
+- Why this fix: each test now holds data where the right and the wrong code differ.
+- Regression test: `test_secret_removed_from_a_file_still_at_head_is_history_only`, `test_head_scan_never_reads_the_repo_gitleaksignore`, `test_leak_status_counts_in_the_s3_status`, `test_workflow_env_literals_but_not_secret_references`, `test_other_files_are_not_content_checked`; every mutation now fails.
+- Prevention: break-to-prove before each commit (workflow 7b).
+
+## B-031: DESIGN assumed a history cap still covers HEAD and that Gitleaks decoding is off
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2b, module leaks
+- Found by: tool probe (Gitleaks 8.30.1 on planted-secrets) and `gitleaks git --help`
+- Symptom:
+  - with `--log-opts=--max-count=2`, Gitleaks reported 0 findings although `app/settings.py` at HEAD holds a planted key added in an earlier commit;
+  - `--max-decode-depth` defaults to 5, while DESIGN Task 2b said decoding is off by default.
+- Root cause: DESIGN.md Task 2b assumed "git mode scans every commit's patch, so content at HEAD is covered" also under `max_history_commits`, and took the decode default from older documentation; neither was probed in phase 0.
+- Fix:
+  - `steps/s3_risks.py` `_plan()` adds the HEAD dir-mode scan whenever history is capped;
+  - DESIGN v3.8 Task 2b states both facts, and SAFETY.md records them.
+- Why this fix: the two existing modes already cover the gap; no new mode or flag is needed.
+- Regression test: `tests/steps/test_s3_leaks.py::test_capped_history_still_scans_head` (fails when the HEAD scan is dropped).
+- Prevention: probe each flag combination the wrapper uses, not only the defaults.
+
+## B-032: The s4 stage check still expected one priority per vulnerability only
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2b, module leaks
+- Found by: stage invariant (full suite: 2 failed, 579 passed)
+- Symptom: `test_s4_invariants[planted-secrets]` and `[hostile-config]`: priorities held `K0001`... beside the `V` ids; the check compared them with `s3.vulns` only.
+- Root cause: `tests/steps/test_invariants.py` `test_s4_invariants` was not updated when `steps/s4_prioritise.py` `prioritise()` began scoring `S3Result.secrets` (consistency.md: a data shape change updates every reader).
+- Fix: the check expects one priority per vulnerability and per secret.
+- Why this fix: the invariant's promise is one score per s3 finding; secrets are s3 findings now.
+- Regression test: `test_s4_invariants` on all 9 fixtures (fails with the old comparison on the two fixtures with secrets).
+- Prevention: after changing what a step writes, search the tests for readers of that field before the full run.
 

@@ -34,6 +34,14 @@ Pinned versions: syft 1.57.2, grype 0.122.1, osv-scanner 2.7.1, gitleaks 8.30.1 
 - **npm** (`https://registry.npmjs.org/<name>/<version>`): `dist` holds `integrity`, `shasum`, `signatures` and `tarball`. `integrity` is `sha512-...` (SRI, base64); `shasum` is a 40-hex SHA-1. Old releases checked (`ms` 0.1.0, `left-pad` 0.0.3, `debug` 0.1.0) also carry a `sha512` integrity, so a lockfile entry with only `sha1-...` integrity can still be compared at sha1 strength only (D47: "weak integrity hash").
 - **PyPI** (`https://pypi.org/pypi/<name>/<version>/json`): each file in `urls` has `digests` with `sha256`, `md5` and `blake2b_256` (checked on `requests` 2.19.1: one wheel, one sdist). `sha256` is the comparison hash.
 
+## Gitleaks wrapper (checked 2026-11-27, Gitleaks 8.30.1, planted-secrets and hostile-config)
+
+- `gitleaks git <no-checkout clone> --config ours --ignore-gitleaks-allow -i <empty dir> -r - -f json --exit-code 0` finds all 6 planted file secrets, including the history-only key; stderr carries no secret value (checked against every planted value).
+- `--log-opts=--max-count=N` scans only the newest N commits: secrets added earlier and still at HEAD are not reported (B-031). A capped scan therefore also runs dir mode on a HEAD tree.
+- `--max-decode-depth` defaults to 5 (decoding on).
+- Dir mode prints `File` and `Fingerprint` with the absolute scan path in forward slashes on Windows (`D:/.../app/config.py:github-pat:3`). A `.gitleaksignore` at the scanned root holding that absolute fingerprint hides the finding; a relative entry does not. The HEAD tree is a sparse checkout without `/.gitleaksignore`, so neither form can apply.
+- Commit messages are not scanned (unchanged from phase 0).
+
 ## Syft dependency edges (checked 2026-11-27, Syft 1.57.2, goof)
 
 - The npm lock cataloger records no edge from the root package to its devDependencies (`snyk`, `nodemon`, `browserify` in goof), and no parent for some optional packages (`uglify-js`, `kerberos`). These packages are roots of the s2 graph, so report paths for their findings start at them (B-028).

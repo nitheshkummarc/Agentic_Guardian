@@ -20,3 +20,11 @@ def test_dev_only_low_epss_vulnerability_scores_at_most_medium() -> None:
     v = vuln(aliases=["CVE-2026-25645"], scores=[top], cvss=top)
     p = s4_prioritise.score_vuln(v, comp(direct=True, dev=True), kev=KEV, epss=EPSS, cfg=CFG, reach="R3")
     assert p.band in ("medium", "low", "info")
+
+
+def test_head_cloud_key_scores_at_least_high() -> None:
+    """A cloud access key committed at HEAD in app code scores at least High (DESIGN.md section 11)."""
+    from tests.steps.test_s4_secret import secret
+
+    p = s4_prioritise.score_secret(secret(), cfg=CFG)
+    assert p.band in ("high", "critical")

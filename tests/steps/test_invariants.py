@@ -102,6 +102,9 @@ def test_s3_invariants(runs: dict[str, Path], name: str) -> None:
     store = evidence.Store(root / "evidence.jsonl")
     for v in res.vulns:
         assert v.evidence and all(store.get(e)["kind"] == "vuln_match" for e in v.evidence)
+    for k in res.secrets:
+        assert k.evidence and all(store.get(e)["kind"] == "secret_match" for e in k.evidence)
+    assert not (root / "work" / "leaks").exists()  # scan clones removed
     for s in res.scans:
         if s.evidence:
             rec = store.get(s.evidence)
@@ -131,14 +134,16 @@ def test_s3_live_findings_match_known_answers(runs: dict[str, Path], name: str) 
 
 @pytest.mark.parametrize("name", build.NAMES)
 def test_s4_invariants(runs: dict[str, Path], name: str) -> None:
-    """s4: one score per s3 finding, 0..100 in its band; cited evidence exists; intel raw matches hashes."""
+    """s4: one score per finding and secret, 0..100 in its band; cited evidence exists; intel raw matches."""
     root = runs[name]
     if not (root / "steps" / "s4.json").is_file():
         pytest.skip("no cached database snapshot: run scripts/probe_tools.py db")
     res = S4Result.model_validate_json((root / "steps" / "s4.json").read_text(encoding="utf-8"))
     s3 = S3Result.model_validate_json((root / "steps" / "s3.json").read_text(encoding="utf-8"))
     assert res.status == "ok", res.notes
-    assert sorted(p.finding for p in res.priorities) == sorted(v.id for v in s3.vulns)
+    assert sorted(p.finding for p in res.priorities) == sorted(
+        [v.id for v in s3.vulns] + [k.id for k in s3.secrets]
+    )
     bands = config.load()["score"]["bands"]
     store = evidence.Store(root / "evidence.jsonl")
     for p in res.priorities:

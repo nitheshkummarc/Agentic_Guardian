@@ -1,10 +1,13 @@
 """Tests for core/scanners.py: raw output is never overwritten; our config is always passed."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from guardian.core import proc, scanners
+
+OUT = Path(__file__).resolve().parents[1] / "fixtures" / "tool-output"
 
 
 def test_syft_refuses_existing_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,3 +84,51 @@ def test_grype_db_update_writes_into_the_given_folder(
     scanners.grype_db_update(tmp_path / "grype")
     argv, env = calls[0]
     assert argv[1:4] == ["db", "update", "-c"] and env == {"GRYPE_DB_CACHE_DIR": str(tmp_path / "grype")}
+
+
+def test_gitleaks_git_mode_never_lets_the_repo_steer_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gitleaks: our --config, --ignore-gitleaks-allow, -i our empty dir, JSON report on stdout."""
+    calls = _record(monkeypatch)
+    scanners.gitleaks("git", tmp_path / "scan", tmp_path / "empty", 10)
+    argv, env = calls[0]
+    assert argv[1:3] == ["git", str(tmp_path / "scan")] and env == {}
+    assert argv[argv.index("--config") + 1] == str(scanners.CONFIG / "gitleaks.toml")
+    assert "--ignore-gitleaks-allow" in argv and argv[argv.index("-i") + 1] == str(tmp_path / "empty")
+    assert argv[argv.index("-r") + 1] == "-" and argv[argv.index("-f") + 1] == "json"
+    assert argv[argv.index("--max-target-megabytes") + 1] == "10"
+    assert argv[argv.index("--exit-code") + 1] == "0" and not any(a.startswith("--log-opts") for a in argv)
+
+
+def test_gitleaks_history_cap_and_dir_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A history cap becomes --log-opts=--max-count=N; HEAD-only mode scans a directory."""
+    calls = _record(monkeypatch)
+    scanners.gitleaks("git", tmp_path / "scan", tmp_path / "empty", 10, max_commits=5000)
+    scanners.gitleaks("dir", tmp_path / "head", tmp_path / "empty", 10)
+    assert "--log-opts=--max-count=5000" in calls[0][0]
+    assert calls[1][0][1:3] == ["dir", str(tmp_path / "head")]
+
+
+def test_gitleaks_findings_keep_only_allow_listed_fields() -> None:
+    """Recorded output reduces to the allow-list; Secret, Match, Message, Author, Email are gone."""
+    raw = (OUT / "gitleaks-8.30.1" / "planted-secrets.git-nocheckout.json").read_bytes()
+    found = scanners.gitleaks_findings(raw, None, lambda file, secret: True)
+    assert len(found) == 6
+    for leak in found:
+        assert set(leak.fields) <= set(scanners.GITLEAKS_FIELDS)
+        assert not {"Secret", "Match", "Message", "Author", "Email", "Fragment"} & set(leak.fields)
+
+
+def test_gitleaks_findings_make_dir_mode_paths_relative(tmp_path: Path) -> None:
+    """In dir mode Gitleaks prints the scan path as given; findings keep the path inside the scanned tree."""
+    doc = [{"RuleID": "r", "File": str(tmp_path / "app" / "x.py"), "Secret": "s", "StartLine": 1}]
+    found = scanners.gitleaks_findings(json.dumps(doc).encode(), tmp_path, lambda f, s: True)
+    assert found[0].fields["File"] == "app/x.py"
+
+
+def test_unknown_gitleaks_field_is_dropped() -> None:
+    """A field a future Gitleaks adds is dropped by default (allow-list, D40)."""
+    doc = [{"RuleID": "r", "File": "a", "Secret": "s", "NewField": "value"}]
+    found = scanners.gitleaks_findings(json.dumps(doc).encode(), None, lambda f, s: True)
+    assert "NewField" not in found[0].fields

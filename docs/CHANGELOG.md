@@ -1,5 +1,15 @@
 # Design changelog
 
+## v3.8 (27 Nov 2026)
+
+Owner answers and probe findings at the start of phase 2b (leaks module).
+
+| Area | Change |
+|---|---|
+| Scoring | Secret kind: severity labels at the vuln midpoints, `[score.kinds.secret.label_severity]`; exploitability prior 0.6 graded unknown, `[score.kinds.secret.priors]`; fix availability 1.0 heuristic (Task 3, section 10, D60) |
+| Leaks | A capped history scan also runs the HEAD-only scan; Gitleaks 8.30.1 decodes by default (Task 2b) |
+| Tests | `contract/test_secret_never_stored` covers every file Guardian writes; `src/` and `base/` are the analysed copies (Task 2b, section 11) |
+
 ## v3.7 (27 Nov 2026)
 
 Owner answers before the phase 2a prioritise vuln module (s4 values the design left open).

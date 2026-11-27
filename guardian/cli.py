@@ -57,7 +57,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     snapshot = vul.db.snapshot if vul.db else None
     print(
         f"  s3 {vul.status}: {len(vul.vulns)} vulnerabilities, {vul.counts.get('advisories', 0)} advisories,"
-        f" database snapshot {snapshot}"
+        f" {len(vul.secrets)} secrets, database snapshot {snapshot}"
     )
     pri = s4_prioritise.prioritise(run, cfg)
     bands = ", ".join(f"{pri.counts.get(f'band_{b}', 0)} {b}" for b in (*s4_prioritise.BANDS, "info"))
