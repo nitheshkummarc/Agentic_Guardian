@@ -33,7 +33,7 @@ def test_every_table_holds_one_kind_of_value() -> None:
 def test_priors_and_factors_are_fractions() -> None:
     """Priors and factor tables hold values in 0..1."""
     for name, table in _tables(config.load()["score"]):
-        if name.endswith(("priors", "exposure", "exploitability", "reachability")):
+        if name.endswith(("priors", "exposure", "exploitability", "reachability", "label_severity")):
             assert all(0 <= v <= 1 for v in table.values()), name
 
 

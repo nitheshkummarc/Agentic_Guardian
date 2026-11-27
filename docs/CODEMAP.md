@@ -13,6 +13,7 @@ Workspace paths (D54) and the run folder runs/<id>/ with atomic step files and w
 | `ROOT` | The workspace root (`supply-guardian/`) | done |
 | `cache_dir(*parts) -> Path` | Return ROOT/.cache/<parts>, creating it if missing | done |
 | `remove_tree(path)` | Delete path and everything under it, including read-only files such as git objects; missing is fine | done |
+| `write_atomic(path, data)` | Write path through a temp file and a rename, creating parent folders. | done |
 | `RUNS` | The run folders root, `runs/` | done |
 | `Run` | One run folder runs/<id>/: step results in steps/, raw tool output in raw/ (written once). | done |
 | `Run.write_step(name, result) -> Path` | Write steps/<name>.json atomically (temp file, then rename). | done |
@@ -49,6 +50,11 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `DbVersions` | raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44). | done |
 | `ScanRun` | One scanner run in s3: exit code, outcome and the evidence id of its raw output. | done |
 | `S3Result` | steps/s3.json: merged vulnerabilities, each scanner run, the database snapshot used, and counts. | done |
+| `Grade`, `Band`, `Reach` | verified, heuristic, inferred, unknown; critical, high, medium, low, info; reachability levels R0 to R3 (D59) | done |
+| `Factor` | One score factor: weight, value 0..1, grade, what it rests on and the evidence it cites. | done |
+| `Priority` | One finding's score: factors, overrides applied, band and the confidence shown (D59). | done |
+| `IntelSource` | One intel feed in s4: status, cache day, catalog version or score dates, and its evidence id. | done |
+| `S4Result` | steps/s4.json: one priority per finding (highest first), the intel used, counts and notes. | done |
 
 ## guardian/core/config.py
 
@@ -250,6 +256,50 @@ s3 risks: Grype and OSV-Scanner on the dated database snapshot, merged by shared
 | `risks(run, cfg, today) -> S3Result` | Run s3 vulnerabilities and write steps/s3.json; not_run without an inventory or a snapshot. | done |
 | `_finish(run, res) -> S3Result` | Write steps/s3.json and the s3 status in run.json. | done |
 
+## guardian/core/intel.py
+
+CISA KEV and FIRST EPSS through core/http.py, cached per day in <root>/<YYYY-MM-DD>/ (D33).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `KEV_URL`, `EPSS_URL`, `EPSS_BATCH` | Feed URLs; at most 50 CVE ids per EPSS request (the API pages at 100) | done |
+| `IntelError` | A feed that failed, was refused by the HTTP policy, or answered with an error or partial body. | done |
+| `KevEntry` | One CVE in CISA KEV: date added and known ransomware use as the feed states it. | done |
+| `Kev` | The KEV catalog: its version, release time and entries by CVE. | done |
+| `Epss` | One EPSS score: probability of exploitation in 30 days, its percentile and score date. | done |
+| `_json(data, what) -> Any` | Return parsed JSON or raise IntelError naming the feed. | done |
+| `parse_kev(data) -> Kev` | Parse the KEV JSON feed; a count that differs from its entries raises IntelError. | done |
+| `_epss_rows(doc) -> list[dict]` | Return the data rows of one EPSS response; an error status or a paged answer raises IntelError. | done |
+| `_epss(row) -> Epss` | Return one EPSS row as Epss. | done |
+| `parse_epss(data) -> dict[str, Epss]` | Parse one EPSS API response into scores by CVE; CVEs EPSS has no score for are absent. | done |
+| `_fresh_days(root, today, cache_days) -> list[Path]` | Return day folders under root from today - cache_days to today, newest first. | done |
+| `_get(url, http_cfg, transport) -> bytes` | GET url under the [http] policy; any refusal or failure becomes IntelError. | done |
+| `kev(root, today, cache_days, http_cfg, transport) -> tuple[Kev, Path]` | Return the KEV catalog and its cached feed file, downloading it at most once per cache_days. | done |
+| `epss(root, today, cache_days, cves, http_cfg, transport) -> dict[str, Epss \| None]` | Return EPSS per CVE (None: EPSS has no score); asks only for CVEs not cached within cache_days. | done |
+| `_query(cves) -> str` | Return the EPSS API URL for a batch of CVE ids. | done |
+
+## guardian/steps/s4_prioritise.py
+
+s4 prioritise, kind vuln: weighted factors with grades, priors, overrides and bands (Task 3, D59).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `BANDS`, `VERSION_FACTORS`, `CAPPED`, `INTEL_ROOT`, `CVE` | Band order; factors that depend on the installed version and their grade cap; intel cache root; CVE id pattern | done |
+| `band(score, bands) -> Band` | Return the band score falls in; below low is info. | done |
+| `cves(v) -> list[str]` | Return the finding's well-formed CVE ids (advisory and aliases). | done |
+| `_severity(v, kind)` | Severity: chosen CVSS score (D57), else the label, else the prior. | done |
+| `_exploitability(ids, kev, epss, prior, evidence_ids)` | Exploitability: KEV 1.0, else the highest EPSS of the CVEs, else the prior; also KEV listed or None. | done |
+| `_reachability(reach, comp, kev_listed, kind)` | Reachability from the source-search level; R0 only for a direct dependency and never for KEV (D13). | done |
+| `_exposure(c, cfg)` | Exposure from the inventory dev flag and [context] internet_facing; unknown dev keeps the prior. | done |
+| `_fix(v)` | Fix availability: 1.0 when a tool lists a fixed version, else 0.0. | done |
+| `score_vuln(v, comp, *, kev, epss, cfg, reach, evidence_ids) -> Priority` | Score one vuln finding; kev or epss None means that feed is unavailable. | done |
+| `_keep(run, store, name, data, info) -> str` | Write raw/intel/<name> once and return its evidence id. | done |
+| `_intel(run, cfg, ids, today, root, transport)` | Look up KEV and EPSS for ids, keep what was used in raw/intel/, and report each feed's status. | done |
+| `_basis(p, name) -> str` | Return the basis text of factor name. | done |
+| `counts(priorities) -> dict[str, int]` | Count findings per band, KEV-listed, EPSS-scored, no CVE, label or no severity, and unconfirmed. | done |
+| `prioritise(run, cfg, today, transport, intel_root) -> S4Result` | Score every s3 finding and write steps/s4.json; not_run when s3 found nothing it could scan. | done |
+| `_finish(run, res) -> S4Result` | Write steps/s4.json and the s4 status in run.json. | done |
+
 ## guardian/core/proc.py
 
 Run a subprocess with no shell, a timeout, a clean environment and an empty working dir and HOME.
@@ -347,7 +397,7 @@ Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
-Command line entry point (`guardian`, argparse): `run` (s1 to s3 so far), `doctor`. Other commands arrive with their phases.
+Command line entry point (`guardian`, argparse): `run` (s1 to s4 so far), `doctor`. Other commands arrive with their phases.
 
 | Name | Purpose | Status |
 |---|---|---|

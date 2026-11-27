@@ -195,3 +195,59 @@ class S3Result(Model):
     db: DbVersions | None = None
     counts: dict[str, int] = {}
     notes: list[str] = []
+
+
+Grade = Literal["verified", "heuristic", "inferred", "unknown"]
+Band = Literal["critical", "high", "medium", "low", "info"]
+# R0 no app file imports it, R1 imported, R2 advisory function used, R3 called in a request handler (D59).
+Reach = Literal["R0", "R1", "R2", "R3"]
+
+
+class Factor(Model):
+    """One score factor: weight, value 0..1, grade, what it rests on and the evidence it cites."""
+
+    name: str
+    weight: int
+    value: float
+    grade: Grade
+    basis: str
+    evidence: list[str] = []
+
+
+class Priority(Model):
+    """One finding's score: factors, overrides applied, band and the confidence shown (D59)."""
+
+    finding: str
+    kind: Literal["vuln"]
+    score: float
+    raw_score: float
+    band: Band
+    # Weight of factors not graded unknown (D59).
+    confidence: int
+    # False when the scanner chose the version (R3-5).
+    confirmed: bool
+    # None: KEV unavailable or the finding has no CVE.
+    kev: bool | None
+    overrides: list[str]
+    factors: list[Factor]
+
+
+class IntelSource(Model):
+    """One intel feed in s4: status, cache day, catalog version or score dates, and its evidence id."""
+
+    name: Literal["kev", "epss"]
+    status: StepStatus
+    day: str | None = None
+    version: str | None = None
+    evidence: str | None = None
+    note: str | None = None
+
+
+class S4Result(Model):
+    """steps/s4.json: one priority per finding (highest first), the intel used, counts and notes."""
+
+    status: StepStatus
+    priorities: list[Priority] = []
+    intel: list[IntelSource] = []
+    counts: dict[str, int] = {}
+    notes: list[str] = []

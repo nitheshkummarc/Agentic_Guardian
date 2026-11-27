@@ -1,5 +1,17 @@
 # Design changelog
 
+## v3.7 (27 Nov 2026)
+
+Owner answers before the phase 2a prioritise vuln module (s4 values the design left open).
+
+| Area | Change |
+|---|---|
+| Scoring | No CVSS score: severity from the label at the midpoint of its CVSS 3.1 range, `[score.kinds.vuln.label_severity]` (Task 3, section 10) |
+| Scoring | Vuln exposure dev 0.3, production 0.8, production and internet-facing 1.0, `[score.kinds.vuln.exposure]` (Task 3, section 10) |
+| Scoring | Confidence shown with every score: the weight of factors not graded unknown; a scanner-chosen version caps version-dependent grades at inferred and is marked unconfirmed (D59) |
+| Scoring | Reachability levels R0 to R3 (0.1, 0.5, 0.8, 1.0) from the plugin's source search, `[score.kinds.vuln.reachability]`; R0 only for a direct dependency and never for KEV; a transitive package with no import keeps the prior (Task 3, D12, D13) |
+| Scoring | EPSS is the highest across a finding's CVEs; a CVE EPSS has no score for, or a feed that is off or failed, is unknown; band `info` below `low` (Task 3) |
+
 ## v3.6 (27 Nov 2026)
 
 Owner review of the phase 2a vulnerability scan module.

@@ -8,7 +8,7 @@ How the build is run: one phase per working session. Each phase starts from the 
 |---|---|---|---|
 | 0 | tools.lock and setup, `guardian doctor`, fixtures, tool probe, config sweep | done | `docs/verification/phase-0.md`, results 01 to 04 |
 | 1 | core, s1 intake, s2 inventory, contract tests | done | `docs/verification/phase-1.md`, results 05 to 08 |
-| 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | in progress (vulnerability scan ready) | `docs/verification/phase-2a.md`, result 09 |
+| 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | in progress (vulnerability scan, prioritise vuln committed; report next) | `docs/verification/phase-2a.md`, results 09, 10 |
 | 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | planned | |
 | 3 | npm plugin | planned | |
 | 4 | agent harness, Triage Analyst, Challenger | planned | |
@@ -148,7 +148,7 @@ Gate B, s7 draft PR (off by default, never merges), the rest of the API (`routes
 
 ## Deferred
 
-Items a later phase or the owner must close. Every `shortcut:` comment in code is listed here (none so far).
+Items a later phase or the owner must close. Every `shortcut:` comment in code is listed here.
 
 | Item | Where | Closed by |
 |---|---|---|
@@ -159,3 +159,5 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 | `guardian doctor` with a non-default Docker context (clean HOME hides `~/.docker`) | `docs/verification/phase-0.md`, doctor review | phase 5 with Docker |
 | `test_every_package` skipped (no plugin folders) | `tests/contract/test_plugin_runs.py` | phase 3 |
 | Entry-level coverage gaps (unpinned and unread manifest entries) | `docs/SAFETY.md` (Syft facts) | plugins, phases 3 and 6 |
+| `shortcut:` intel day folders in `.cache/intel/` are never pruned (about 2 MB a day) | `guardian/core/intel.py` `kev()` | when runs are scheduled |
+| Reachability and exposure use their priors for every finding (no import search, no dev flag) | `guardian/steps/s4_prioritise.py` `score_vuln()` (`imported`, `Component.dev`) | npm plugin, phase 3 |

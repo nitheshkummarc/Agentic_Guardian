@@ -54,6 +54,23 @@ kev_reachable_floor = 85
 kev_unknown_floor = 65
 not_imported_cap = 64
 
+[score.kinds.vuln.label_severity]   # no CVSS score: midpoint of the label's CVSS 3.1 range
+critical = 0.95
+high = 0.8
+medium = 0.55
+low = 0.2
+
+[score.kinds.vuln.reachability]   # levels from the plugin's import and call-site search
+r0 = 0.1                            # direct dependency no app file imports; never for KEV
+r1 = 0.5
+r2 = 0.8
+r3 = 1.0
+
+[score.kinds.vuln.exposure]
+dev = 0.3
+prod = 0.8
+prod_internet = 1.0
+
 [score.kinds.secret.weights]
 severity = 40
 exploitability = 20

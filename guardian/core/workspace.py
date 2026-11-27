@@ -34,6 +34,14 @@ def remove_tree(path: Path) -> None:
         shutil.rmtree(path, onerror=make_writable)
 
 
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write path through a temp file and a rename, creating parent folders."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
 RUNS = ROOT / "runs"
 
 
@@ -56,9 +64,7 @@ class Run:
     def write_json(self, name: str, result: BaseModel) -> Path:
         """Write <name> at the run root atomically (run.json, report.json)."""
         path = self.root / name
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(result.model_dump_json(indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        write_atomic(path, result.model_dump_json(indent=2).encode())
         return path
 
     def write_raw(self, name: str, data: bytes) -> Path:

@@ -1,18 +1,22 @@
-# Supply Guardian: design v3.6
+# Supply Guardian: design v3.7
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 and 1 done; phase 2a in progress (vulnerability scan ready); progress per phase in `docs/verification/`.
+- **Status:** phases 0 and 1 done; phase 2a in progress (vulnerability scan and prioritise vuln committed; report next); progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
-## What changed from v3.5
+## What changed from v3.6
 
 Earlier changes are in `CHANGELOG.md`.
 
 | Change | Section |
 |---|---|
+| s4 `vuln` values the design left open, chosen by the owner: label severity at the midpoint of its CVSS 3.1 range; exposure dev 0.3, production 0.8, production and internet-facing 1.0; confidence is the weight of factors not graded unknown; a scanner-chosen version caps version-dependent grades at inferred and is marked unconfirmed; EPSS is the highest across a finding's CVEs; below `low` is band `info` | 3 (Task 3), 10, 13 D59 |
+| Reachability levels from the plugin's source search: R1 imported 0.5, R2 the advisory's function used 0.8, R3 that function called in a request handler with user input 1.0; R0 (no app file imports it) 0.1 only for a direct dependency and never for a KEV-listed finding; anything else uses the prior. A KEV-listed finding at R1 to R3 gets the Critical floor | 3 (Task 3), 10, 13 D12, D13 |
+
+---|---|
 | OSV-Scanner always runs with `--no-resolve --no-call-analysis all`: `--offline-vulnerabilities` alone still resolves manifests over the network (deps.dev, registries) and runs Go call analysis, which builds the analysed code. Results change: manifest-only ecosystems (`requirements.txt`, `pom.xml`) get no transitive packages from OSV-Scanner; deps.dev stays the opt-in path (D4) | 4 (rule 9), 9, 13 D58 |
 | Every CVSS score each tool reports is stored as {tool, source, version, vector, score}; one is chosen by a fixed rule: the advisory publisher's own score, then NVD's primary score, then any other; CVSS 3.x before 4.0 before 2.0; OSV-Scanner's `max_severity` last. No maximum across tools | 3 (Task 3), 13 D57 |
 | A snapshot's OSV databases are never refreshed in place (`--download-offline-databases` replaces a zip that changed upstream); an ecosystem a target needs and the snapshot lacks is downloaded into a staging folder and moved in | 8 |
@@ -162,14 +166,18 @@ Every factor is a value from 0 to 1 with a grade: verified, heuristic, inferred 
 
 **Kind `vuln`** (dependency vulnerabilities):
 - **Formula:** `30 severity + 25 exploitability + 20 reachability + 15 exposure + 10 fix_availability`.
-- **Severity:** the chosen CVSS base score over 10 (D57), graded verified; the publisher's label when no tool gives a score, graded heuristic; the prior when neither exists. All scores stay on the finding with their CVSS version and vector.
-- **Exploitability:** KEV (a hard fact) and EPSS (a probability). Both are keyed by CVE: an advisory with no CVE is unknown (prior, lower confidence), never 0.
-- **Exposure:** dev-only is low; production plus `internet_facing` is high; unknown uses its prior.
+- **Severity:** the chosen CVSS base score over 10 (D57), graded verified; the publisher's label when no tool gives a score, graded heuristic, valued at the midpoint of its CVSS 3.1 range (`[score.kinds.vuln.label_severity]`: critical 0.95, high 0.8, medium 0.55, low 0.2); the prior when neither exists. All scores stay on the finding with their CVSS version and vector.
+- **Exploitability:** KEV (a hard fact, 1.0) and EPSS (a probability, the highest across the finding's CVEs), both graded verified. Both are keyed by CVE: an advisory with no CVE, a CVE EPSS has no score for, or a feed that is off or failed is unknown (prior, lower confidence), never 0.
+- **Reachability:** a level from the plugin's import and call-site search, graded heuristic (`[score.kinds.vuln.reachability]`): R1 the package is imported 0.5; R2 the function the advisory names is used 0.8; R3 that function is called inside a request handler with user input 1.0; R0 no app file imports the package 0.1, only for a direct dependency and never for a KEV-listed finding. A transitive package with no import, an ecosystem without a plugin, or no search keeps the prior, graded unknown.
+- **Exposure:** from the inventory's dev flag (`[score.kinds.vuln.exposure]`): dev-only 0.3; production 0.8; production plus `internet_facing` 1.0; unknown uses its prior.
+- **Confidence:** the sum of the weights of factors not graded unknown (0 to 100), shown next to every score, so each unknown factor lowers it (D59).
+- **Version chosen by the scanner** (`version_source = "scanner"`, no installed version matched): the finding is possible, never confirmed. Severity, exploitability and fix availability depend on the version, so their grade is at most inferred and they do not count toward confidence (the installed version is unknown); s4 and the report mark the finding unconfirmed (D59).
+- **Band below `low`:** `info`.
 - **Overrides:**
-  - A reachable KEV-listed finding gets a Critical floor.
+  - A reachable (R1 to R3) KEV-listed finding gets a Critical floor.
   - A KEV-listed finding with unknown reachability gets at least High.
 - **Import-search cap:**
-  - Applies only when the package is a direct dependency and no import is found.
+  - Applies only when the package is a direct dependency and no import is found (R0).
   - At most Medium, graded heuristic, and never for a KEV-listed finding.
   - Import search cannot prove absence (dynamic `require()` exists), and a transitive package is imported by its parent, not by the app.
 
@@ -752,6 +760,23 @@ kev_reachable_floor = 85
 kev_unknown_floor = 65
 not_imported_cap = 64
 
+[score.kinds.vuln.label_severity]   # no CVSS score: midpoint of the label's CVSS 3.1 range
+critical = 0.95
+high = 0.8
+medium = 0.55
+low = 0.2
+
+[score.kinds.vuln.reachability]   # levels from the plugin's import and call-site search
+r0 = 0.1                            # direct dependency no app file imports; never for KEV
+r1 = 0.5
+r2 = 0.8
+r3 = 1.0
+
+[score.kinds.vuln.exposure]
+dev = 0.3
+prod = 0.8
+prod_internet = 1.0
+
 [score.kinds.secret.weights]
 severity = 40
 exploitability = 20
@@ -920,8 +945,8 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D9 | Repo config for tools | Ignored or neutralised for every tool (rule 9) | Honour repo config | The judged repo must not steer its judge | Legitimate ignores need opt-in config | A team needs suppressions (reviewed allow-list in our config) |
 | D10 | Ranking model | Weighted score with overrides | CVSS only; strict order | Works with unknown reachability; explainable | Weights are judgement calls | Labelled outcomes allow calibration |
 | D11 | Finding kinds | Separate formulas for vuln, secret, signal | One formula | Secrets and signals have no CVE, KEV or EPSS | Three weight sets to explain; calibration test needed | A kind ranks wrongly on fixtures |
-| D12 | Reachability | Import and call-site search, heuristic | Call graph; none | Cheap and per-plugin; honest grade | Misses dynamic use | A call-graph tool fits the plugin model |
-| D13 | Import-search cap | Direct only, max Medium, never KEV | Cap any not-imported finding | Absence of import is not proof | Fewer findings demoted | Reachability becomes call-graph based |
+| D12 | Reachability | Import and call-site search, heuristic, in levels R0 to R3 (D59) | Call graph; none | Cheap and per-plugin; honest grade | Misses dynamic use | A call-graph tool fits the plugin model |
+| D13 | Import-search cap | Direct only, max Medium, never KEV; R0 (0.1) also direct only | Cap any not-imported finding | Absence of import is not proof | Fewer findings demoted | Reachability becomes call-graph based |
 | D14 | Plan source | Own plans; osv-scanner may propose | Wrap `osv-scanner fix` | One approval format; no experimental dependency; covers Python | More code | osv-scanner fix becomes stable and covers Python |
 | D15 | What the human approves | A1 plan intent; A2 set hash with one combined lockfile | Plan hash with per-plan lockfile | A combined lockfile never equals any single plan's; one relock per set is cheaper | Two clicks; A2 needs Docker | Single-plan sets dominate (A2 can be merged visually, still showing the diff) |
 | D16 | Conflict definition | Same package | Same file | Every npm plan touches the same files | Transitive conflicts need resolution data | False conflicts appear |
@@ -966,6 +991,7 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D55 | Redirects in `core/http.py` | No cross-host redirects by default; an explicit per-call redirect map (origin host to target host) for GitHub release assets in `scripts/setup_tools.py` only | Never follow; two explicit requests; plain urllib in the setup script | GitHub release downloads always redirect to `release-assets.githubusercontent.com`; one HTTP layer for all code; the pinned SHA-256 is the integrity check | One opt-in path to keep narrow (test proves the default refuses) | GitHub serves assets without a redirect |
 | D57 | CVSS score per finding | Store every score with tool, source, version and vector; choose the publisher's own score, then NVD primary, then others; CVSS 3.x before 4.0 before 2.0; OSV-Scanner `max_severity` last | Highest score any tool gave | The maximum biases upward and mixes CVSS versions (debug GHSA-gxpj-cx7g-858c: GHSA 3.7 in CVSS 3.1, NVD 5.3 in CVSS 3.0); the publisher's score is what its advisory page shows | A run can still mix 3.1 and 4.0 when a publisher gives only 4.0 (urllib3 GHSA-gm62-xv2j-4w53); the report shows every score | A CVSS 4.0 to 3.1 mapping or a single-version policy is needed |
 | D58 | OSV-Scanner network and code execution | `--no-resolve --no-call-analysis all` on every run | Defaults (resolution and Go call analysis on) | Resolution queries deps.dev and registries at scan time, so results depend on the day and the network, not the snapshot (D20), and deps.dev is opt-in (D4); call analysis builds the analysed code on the host | Manifest-only ecosystems lose OSV-Scanner's transitive packages (hostile-config: certifi, idna, urllib3; maven-app: log4j-api) | A plugin or the D4 path supplies transitive data, labelled |
+| D59 | Unknowns and unconfirmed versions in s4 | Confidence = weight of factors not graded unknown (0 to 100); a scanner-chosen version caps version-dependent grades at inferred, leaves them out of confidence and is marked unconfirmed; label severity at CVSS 3.1 range midpoints; vuln exposure dev 0.3, production 0.8, production and internet-facing 1.0 | Grade-weighted confidence; a Medium cap for scanner-chosen versions; range bounds for labels | Plain and checkable: a reader can add the weights; the formula stays one formula; midpoints neither over- nor under-rank a label; exposure values mirror the signal kind's package values | A heuristic factor does not lower confidence; a scanner-chosen finding can still rank High | Labelled outcomes allow calibration |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

@@ -131,3 +131,97 @@ A  tests/steps/test_s3_risks.py
 ```
 
 No path outside the workspace changed.
+
+## Module: prioritise vuln (2026-11-27)
+
+Contents: `guardian/core/intel.py` (new: CISA KEV and FIRST EPSS through `core/http.py`, dated cache `.cache/intel/<date>/`); `guardian/steps/s4_prioritise.py` (new: kind `vuln`); models `Grade`, `Band`, `Reach`, `Factor`, `Priority`, `IntelSource`, `S4Result`; `workspace.write_atomic()` (shared by `Run.write_json` and the intel cache); `guardian run` runs s4; config tables `[score.kinds.vuln.label_severity]`, `[score.kinds.vuln.reachability]`, `[score.kinds.vuln.exposure]`. Tests: `tests/core/test_intel.py`, `tests/steps/test_s4_prioritise.py`, `tests/steps/test_band_calibration.py` (vuln cases), s4 checks in `tests/steps/test_invariants.py`. Fixtures: `tests/fixtures/intel/kev.json.gz` (the real KEV feed, gzip of the exact bytes; sha256 of the feed `a76360009e4a6579...`), `tests/fixtures/intel/epss.json` (the real EPSS API response for the 46 fixture CVEs plus CVE-2020-11023 and CVE-2099-0001). Known answers: `tests/expected/intel-checked.toml`.
+
+### Owner decisions (design v3.7)
+
+Asked before the code because DESIGN.md left the values open; then, after the owner compared the build with the "Guardian Explained" page, reachability levels.
+
+| Question | Answer | Where |
+|---|---|---|
+| Vuln exposure values | dev 0.3, production 0.8, production and internet-facing 1.0 | Task 3, section 10 |
+| Severity from the label (no CVSS) | midpoint of the CVSS 3.1 range: critical 0.95, high 0.8, medium 0.55, low 0.2 | Task 3, section 10 |
+| Confidence shown | weight of factors not graded unknown (0 to 100) | Task 3, D59 |
+| Scanner-chosen version (R3-5) | version-dependent factors capped at inferred and left out of confidence; finding unconfirmed | Task 3, D59 |
+| Reachability levels | R1 imported 0.5, R2 advisory function used 0.8, R3 called in a request handler with user input 1.0; R0 0.1 only for a direct dependency, never for KEV; transitive with no import keeps the prior | Task 3, section 10, D12, D13 |
+| Build source reading (npm reachability) now? | no: keep the phase order; it comes with the npm plugin in phase 3 | `docs/PHASES.md` Deferred |
+
+Interpretations recorded without a question: EPSS is the highest across a finding's CVEs (they describe the same advisory); band `info` below `low`; EPSS graded verified (the published value), KEV 1.0 verified; no fixed version listed is fix availability 0.0, heuristic.
+
+### Probes before code
+
+| Question | How | Answer |
+|---|---|---|
+| KEV feed shape | `core/http.py` GET of the JSON feed | 1,898,186 bytes; `catalogVersion` 2026.11.25, `count` 1805 = entries; fields per entry in `docs/SAFETY.md` |
+| EPSS API shape | `core/http.py` GET with 6 CVEs, one made up | `status` OK, `limit` 100, values as strings; the unknown CVE is left out of `data` |
+| Does Grype carry KEV and EPSS? | goof `raw/grype.json` | yes: `knownExploited` and `epss` per record (EPSS dated 2026-11-25); used as the second path |
+
+A first probe hung for minutes: the shell command had a stray `cat >` waiting on stdin (operator error, not the tool); curl and plain httpx fetched the feed in about 2 s.
+
+### Known answers (read before the intel code ran)
+
+| Source | Read | Result in code |
+|---|---|---|
+| KEV CSV on cisa.gov (separate download, grep) and the CISA alert of 2023-05-01 | CVE-2021-44228 added 2021-12-10, CVE-2021-45046 added 2023-05-01, CVE-2020-11023 added 2025-01-23, all listed; CVE-2019-10744, CVE-2021-23337, CVE-2020-8203 not listed. The catalog search page ignores its filter (not usable) | `test_parse_kev_matches_the_hand_checked_catalog`: PASS |
+| FIRST EPSS API read separately | CVE-2021-44228 0.99999, CVE-2021-45046 0.99977, CVE-2021-23337 0.20608, CVE-2020-8203 0.05213, CVE-2019-10744 0.05006, all dated 2026-11-26 | `test_parse_epss_matches_the_hand_checked_scores`: PASS; goof run: the 3 present are equal |
+| Grype 0.122.1 `knownExploited` (two paths) | maven-app: CVE-2021-44228, CVE-2021-45046; goof: CVE-2020-11023; other fixtures none | `test_kev_findings_equal_greps_own_known_exploited_list` on 8 fixtures: PASS; goof: equal |
+
+### Owner requirements (R3-4, R3-5)
+
+| Requirement | Test | Result |
+|---|---|---|
+| No CVSS: severity from the label, heuristic | `test_no_cvss_takes_the_label_graded_heuristic` (4 labels), `test_no_cvss_no_cve_advisory_is_scored_with_lower_confidence` | PASS; goof: 11 findings, all heuristic |
+| No CVE: exploitability unknown (prior), never 0 | `test_no_cve_means_exploitability_unknown_never_zero`, `test_unavailable_intel_is_unknown_never_zero`, `test_cve_without_an_epss_score_is_unknown` | PASS; goof: 22 no-CVE findings at 0.4 unknown |
+| Every unknown lowers the confidence shown | `test_every_unknown_lowers_the_confidence_shown` (each of 4 factors lowers it by exactly its weight) | PASS; goof: 65 or 40 |
+| Scanner-chosen version never scores or reads as confirmed | `test_scanner_chosen_version_never_scores_or_reads_as_confirmed` | PASS (`confirmed` false, grades inferred, out of confidence) |
+| Use `Vuln.cvss` (D57), keep `Vuln.scores` | `test_severity_is_the_chosen_cvss_score_graded_verified` | PASS |
+
+### Band calibration (DESIGN.md section 11, vuln cases)
+
+| Case | Expected | Actual |
+|---|---|---|
+| Reachable (R1) KEV vulnerability, low label, no fix, dev-only | Critical | raw 55.5, floor 85: critical, PASS |
+| Dev-only vulnerability with real EPSS 0.00223 (CVE-2026-25645), CVSS 10, R3, fixable | at most Medium | 64.6: medium, PASS |
+
+### Stage checks (s4, all 9 fixtures, live s3 on the cached snapshot, intel from the recorded feeds)
+
+`test_s4_invariants`: one priority per s3 finding; every score in 0..100 and in the band its thresholds give; each priority's weights sum to 100; every cited evidence id exists in the run; `raw/intel/` files match their recorded sha256; status ok. PASS on 9 of 9.
+
+### Tests
+
+`uv run pytest`: 467 passed, 1 skipped (`test_every_package`, no plugin folders until phase 3), 354 s, run alone after the last change. New: 13 in `tests/core/test_intel.py`, 2 in `tests/steps/test_band_calibration.py`, the rest of the new cases in `tests/steps/test_s4_prioritise.py` and 9 s4 stage checks. Tests were written first from DESIGN.md and failed on the missing modules before the code existed; the R0 to R3 tests failed on the missing `reach` argument before that change.
+
+### Break-to-prove
+
+58 mutations over `intel.py`, `s4_prioritise.py` and `cli.py`, one at a time with `.claude/tools/mutate_run.py`. First pass: 45 of 48 failed their test; 3 survived (EPSS asked for only the first CVE, EPSS status check, cache file on an empty list), all weak tests, logged as B-026 and tightened. Review fix B-027 and the counts recount: 4 more, all fail. After the R0 to R3 change: 8 mutations of the level logic plus every earlier mutation whose code was unchanged (4 replaced): 57 of 58 failed; the survivor was the `ids[:1]` mutation pointed at the KEV test, which cannot see EPSS lookups, and it fails `test_intel_is_kept_in_the_run_with_evidence` (B-026). Final: 58 of 58 behaviours fail a test when broken.
+
+### Static checks
+
+`uv run ruff check guardian tests scripts`: passed. `uv run ruff format --check`: 67 files already formatted. `uv run mypy guardian/`: no issues in 28 source files.
+
+### Full module check (workflow 7b)
+
+| Item | Result |
+|---|---|
+| Outputs vs known answers | goof `steps/s4.json` and `raw/intel/` checked by an independent script (`results/10-prioritise-vuln/raw/check.txt`): 315 scores and bands recomputed from the factors and config, 0 mismatches; KEV two paths equal; EPSS 213 of 213 CVEs asked, 3 hand-checked equal, Grype's day-older copy within 0.0028; s3 equal to result 09 |
+| Dead code, duplicate bodies, dynamic dispatch, docstrings (`.claude/tools/module_check.py`) | none; one same-purpose helper found by hand (atomic write in `intel.py` and `Run.write_json`), merged into `workspace.write_atomic()` |
+| Leakage | Gitleaks with our config: 0 over history, 0 over the 202 files to commit; text scan: 0 hits |
+| Root cause of every finding | B-026 (weak tests in `test_intel.py`, `test_s4_prioritise.py`), B-027 (`s4_prioritise.cves()`) |
+
+### Review (ponytail-review checklist on the diff)
+
+`.claude/skills/ponytail-review/SKILL.md` applied by hand. Load assumed: one person running the CLI.
+
+| Finding | Case | Fix |
+|---|---|---|
+| Advisory ids steered the EPSS URL | an alias `CVE-1&limit=1` adds a query parameter | `cves()` matches `CVE-\d{4}-\d{4,}` only (B-027) |
+| Three counts read from factor text with no independent test | a reworded basis would silently change `epss_scored`, `no_cve`, `label_severity` | `test_counts_match_the_priorities` recounts them from the s3 findings |
+| Same-purpose helper | `intel._write` copied `Run.write_json`'s temp-and-rename | `workspace.write_atomic()` |
+| Intel day folders grow by about 2 MB a day | nothing prunes `.cache/intel/` | `shortcut:` comment in `intel.kev()`, listed in `docs/PHASES.md` Deferred |
+
+### End-to-end result
+
+`results/10-prioritise-vuln/summary.md`: run `20261127T092728Z-d9d0`, 315 findings scored (0 critical, 9 high, 297 medium, 9 low), 1 KEV (jquery 2.2.4, CVE-2020-11023), confidence 65 for 292 and 40 for 23. Reachability and exposure are unknown for every finding until the npm plugin (phase 3).

@@ -49,6 +49,8 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-023 | fixed | 2a | vulnerability scan | Four s3 tests could not fail: the advisories they used had tools agreeing |
 | B-024 | fixed | 2a | vulnerability scan | The finding's CVSS was the highest score any tool gave: biased upward, CVSS versions mixed |
 | B-025 | fixed | 2a | vulnerability scan | Advisory known answers came from osv.dev, OSV-Scanner's own data, so agreeing with them proved nothing |
+| B-026 | fixed | 2a | prioritise vuln | Three intel tests could not fail on the behaviour they named |
+| B-027 | fixed | 2a | prioritise vuln | Any advisory alias starting with `CVE-` went into the EPSS query string |
 
 ## Entries
 
@@ -353,4 +355,28 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: GHSA is the publisher upstream of both scanners; a human-read page is the closest independent answer available without an account.
 - Regression test: `tests/steps/test_s3_risks.py::test_finding_matches_the_publisher_page` (failed before B-024's fix on the CVSS field).
 - Prevention: every known-answer `source` names where that source gets its data; a source shared with the tool under test is a parsing check, said so.
+
+## B-026: Three intel tests could not fail on the behaviour they named
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module prioritise vuln
+- Found by: break-to-prove (`.claude/tools/mutate_run.py`, 45 of 48 caught on the first run)
+- Symptom: three mutations passed: s4 asking EPSS for only the first CVE (`ids[:1]` in `prioritise()`); `parse_epss()` without its `status != "OK"` check; `epss()` writing a cache file for an empty CVE list.
+- Root cause: weak tests, not code: `tests/steps/test_s4_prioritise.py::test_intel_is_kept_in_the_run_with_evidence` checked one EPSS row, the first CVE in sort order; the "status" case in `tests/core/test_intel.py::test_parse_epss_refuses_an_error_or_partial_response` had no `total` key, so it raised on the missing key before the status check; `test_no_cves_means_no_request` checked requests only.
+- Fix: the s4 test checks `raw/intel/epss.json` holds every CVE of every finding; the error body carries `total: 0`; the empty-list test also checks that no file is written.
+- Why this fix: each test now fails on exactly its named behaviour; no code changed.
+- Regression test: the three tests above; each mutation now fails them.
+- Prevention: break-to-prove on every new test before the commit (workflow 7b).
+
+## B-027: Any advisory alias starting with `CVE-` went into the EPSS query string
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module prioritise vuln
+- Found by: ponytail-review
+- Symptom: `cves()` kept every id with the prefix `CVE-`; an alias such as `CVE-1&limit=1` would be sent as part of `https://api.first.org/data/v1/epss?cve=...`, adding a query parameter. The host stays on the allow-list, but advisory data steered a request.
+- Root cause: `guardian/steps/s4_prioritise.py` `cves()` checked a prefix instead of the CVE id format; advisory ids come from scanner databases and are data (design rule 7).
+- Fix: `cves()` keeps only ids matching `CVE-\d{4}-\d{4,}` (`CVE` pattern in the same file).
+- Why this fix: the one place that picks CVE ids for KEV and EPSS; a malformed id then counts as "no CVE" (prior, unknown), never 0.
+- Regression test: `tests/steps/test_s4_prioritise.py::test_malformed_cve_ids_never_reach_the_epss_query` (fails with the prefix check).
+- Prevention: ids from tool output that go into a URL are matched against their full format first.
 

@@ -1,4 +1,4 @@
-"""Stage checks after each step on every fixture (testing.md): s1, s2, s3."""
+"""Stage checks after each step on every fixture (testing.md): s1, s2, s3, s4."""
 
 import json
 from datetime import date
@@ -9,8 +9,9 @@ from urllib.parse import unquote
 import pytest
 
 from guardian.core import config, dbcache, evidence, identity, plugins, workspace
-from guardian.core.models import S1Result, S2Result, S3Result
-from guardian.steps import s1_intake, s2_inventory, s3_risks
+from guardian.core.models import S1Result, S2Result, S3Result, S4Result
+from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise
+from tests.core.test_intel import FakeFeeds
 from tests.fixtures import build
 from tests.steps.test_s3_risks import NO_SOURCE, _expected_groups
 
@@ -30,7 +31,7 @@ def cached_snapshot() -> Path | None:
 
 @pytest.fixture(scope="module")
 def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Run s1, s2 and (with a cached snapshot) s3 on every fixture once; return fixture name to run folder."""
+    """Run s1, s2 and (with a cached snapshot) s3 and s4 on every fixture once; return name to run folder."""
     base = tmp_path_factory.mktemp("inv")
     snap = cached_snapshot()
     out = {}
@@ -43,6 +44,13 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         s2_inventory.inventory(run, config.load(), reg)
         if snap is not None:
             s3_risks.risks(run, scan_config())
+            s4_prioritise.prioritise(
+                run,
+                config.load(),
+                today=date(2026, 11, 27),
+                transport=FakeFeeds().transport(),
+                intel_root=base / "intel",
+            )
         out[name] = run.root
     return out
 
@@ -117,3 +125,26 @@ def test_s3_live_findings_match_known_answers(runs: dict[str, Path], name: str) 
     assert {v.purl for v in found} == set(groups)
     assert len(found) == sum(len(g) for g in groups.values())
     assert all(v.found_by == ["grype", "osv-scanner"] for v in found)
+
+
+@pytest.mark.parametrize("name", build.NAMES)
+def test_s4_invariants(runs: dict[str, Path], name: str) -> None:
+    """s4: one score per s3 finding, 0..100 in its band; cited evidence exists; intel raw matches hashes."""
+    root = runs[name]
+    if not (root / "steps" / "s4.json").is_file():
+        pytest.skip("no cached database snapshot: run scripts/probe_tools.py db")
+    res = S4Result.model_validate_json((root / "steps" / "s4.json").read_text(encoding="utf-8"))
+    s3 = S3Result.model_validate_json((root / "steps" / "s3.json").read_text(encoding="utf-8"))
+    assert res.status == "ok", res.notes
+    assert sorted(p.finding for p in res.priorities) == sorted(v.id for v in s3.vulns)
+    bands = config.load()["score"]["bands"]
+    store = evidence.Store(root / "evidence.jsonl")
+    for p in res.priorities:
+        assert 0 <= p.score <= 100 and p.band == s4_prioritise.band(p.score, bands)
+        assert sum(f.weight for f in p.factors) == 100
+        for e in {e for f in p.factors for e in f.evidence}:
+            store.get(e)
+    for src in res.intel:
+        assert src.status == "ok" and src.evidence is not None
+        rec = store.get(src.evidence)
+        assert rec["data"]["sha256"] == evidence.sha256(root / rec["ref"]), rec["ref"]

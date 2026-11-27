@@ -34,6 +34,14 @@ Pinned versions: syft 1.57.2, grype 0.122.1, osv-scanner 2.7.1, gitleaks 8.30.1 
 - **npm** (`https://registry.npmjs.org/<name>/<version>`): `dist` holds `integrity`, `shasum`, `signatures` and `tarball`. `integrity` is `sha512-...` (SRI, base64); `shasum` is a 40-hex SHA-1. Old releases checked (`ms` 0.1.0, `left-pad` 0.0.3, `debug` 0.1.0) also carry a `sha512` integrity, so a lockfile entry with only `sha1-...` integrity can still be compared at sha1 strength only (D47: "weak integrity hash").
 - **PyPI** (`https://pypi.org/pypi/<name>/<version>/json`): each file in `urls` has `digests` with `sha256`, `md5` and `blake2b_256` (checked on `requests` 2.19.1: one wheel, one sdist). `sha256` is the comparison hash.
 
+## Intel feeds (KEV, EPSS)
+
+Checked 2026-11-27 through `core/http.py` (no redirects, both hosts on the allow-list); responses recorded in `tests/fixtures/intel/`.
+
+- **CISA KEV** (`https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`): one JSON file, 1,898,186 bytes, keys `title`, `catalogVersion` (`2026.11.25`), `dateReleased`, `count` (1805) and `vulnerabilities` (1805 entries with `cveID`, `dateAdded`, `dueDate`, `knownRansomwareCampaignUse`, ...). The CSV feed on the same host has the same 1805 rows. The catalog search page on cisa.gov ignores its `search_api_fulltext` filter, so it is not a usable check.
+- **FIRST EPSS** (`https://api.first.org/data/v1/epss?cve=<id>,<id>,...`): `status` "OK", `total`, `offset`, `limit` 100 and `data` rows `{cve, epss, percentile, date}` with values as strings ("0.999990000"). A CVE with no score is left out of `data` (CVE-2099-0001; CVE-2022-24304 in goof), so absence means "no score", not 0. No model version field. Scores dated 2026-11-26 on 2026-11-27.
+- **Grype 0.122.1** carries KEV (`knownExploited`) and EPSS (`epss`, dated 2026-11-25 in the 2026-11-27 snapshot) in its own database; s4 uses the feeds above, and Grype's copy is the second path in the tests.
+
 ## VulnBump
 
 - The harness and all 43 evaluation cases are public at `https://github.com/snyk-labs/snyk-vulnbump` (blog: "The VulnBump harness and all 43 evaluation cases are open-sourced"), licence Apache-2.0 (`LICENSE`, "Copyright 2026 Snyk Ltd."; a `NOTICE` file exists). Cases: `benchmarking/cases/cases.yaml`.

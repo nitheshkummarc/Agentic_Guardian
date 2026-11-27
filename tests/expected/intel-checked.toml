@@ -1,0 +1,74 @@
+# KEV and EPSS entries read from cisa.gov and first.org before any intel code ran.
+# Each source was read separately from the JSON feed that core/intel.py parses.
+checked = "2026-11-27"
+
+[[kev]]
+cve = "CVE-2021-44228"
+listed = true
+date_added = "2021-12-10"
+ransomware = "Known"
+source = "https://www.cisa.gov/sites/default/files/csv/known_exploited_vulnerabilities.csv (row CVE-2021-44228, read 2026-11-27)"
+
+[[kev]]
+cve = "CVE-2021-45046"
+listed = true
+date_added = "2023-05-01"
+ransomware = "Known"
+source = "https://www.cisa.gov/news-events/alerts/2023/05/01/cisa-adds-three-known-exploited-vulnerabilities-catalog; KEV CSV row CVE-2021-45046"
+
+[[kev]]
+cve = "CVE-2020-11023"
+listed = true
+date_added = "2025-01-23"
+ransomware = "Unknown"
+source = "KEV CSV row CVE-2020-11023 (jquery, read 2026-11-27)"
+
+[[kev]]
+cve = "CVE-2019-10744"
+listed = false
+source = "KEV CSV: no row (read 2026-11-27)"
+
+[[kev]]
+cve = "CVE-2021-23337"
+listed = false
+source = "KEV CSV: no row (read 2026-11-27)"
+
+[[kev]]
+cve = "CVE-2020-8203"
+listed = false
+source = "KEV CSV: no row (read 2026-11-27)"
+
+[[epss]]
+cve = "CVE-2021-44228"
+epss = "0.999990000"
+percentile = "1.000000000"
+date = "2026-11-26"
+source = "https://api.first.org/data/v1/epss?cve=CVE-2021-44228,CVE-2021-45046,CVE-2019-10744,CVE-2021-23337,CVE-2020-8203 (read 2026-11-27)"
+
+[[epss]]
+cve = "CVE-2021-45046"
+epss = "0.999770000"
+percentile = "0.999890000"
+date = "2026-11-26"
+source = "same FIRST EPSS API request"
+
+[[epss]]
+cve = "CVE-2021-23337"
+epss = "0.206080000"
+percentile = "0.980570000"
+date = "2026-11-26"
+source = "same FIRST EPSS API request"
+
+[[epss]]
+cve = "CVE-2020-8203"
+epss = "0.052130000"
+percentile = "0.932730000"
+date = "2026-11-26"
+source = "same FIRST EPSS API request"
+
+[[epss]]
+cve = "CVE-2019-10744"
+epss = "0.050060000"
+percentile = "0.930150000"
+date = "2026-11-26"
+source = "same FIRST EPSS API request"
