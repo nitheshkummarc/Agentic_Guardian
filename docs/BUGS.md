@@ -51,6 +51,8 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-025 | fixed | 2a | vulnerability scan | Advisory known answers came from osv.dev, OSV-Scanner's own data, so agreeing with them proved nothing |
 | B-026 | fixed | 2a | prioritise vuln | Three intel tests could not fail on the behaviour they named |
 | B-027 | fixed | 2a | prioritise vuln | Any advisory alias starting with `CVE-` went into the EPSS query string |
+| B-028 | fixed (gap named) | 2a | report | Dependency paths assumed every graph root is the app |
+| B-029 | fixed | 2a | report | Three report tests could not fail on the behaviour they named |
 
 ## Entries
 
@@ -379,4 +381,28 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the one place that picks CVE ids for KEV and EPSS; a malformed id then counts as "no CVE" (prior, unknown), never 0.
 - Regression test: `tests/steps/test_s4_prioritise.py::test_malformed_cve_ids_never_reach_the_epss_query` (fails with the prefix check).
 - Prevention: ids from tool output that go into a URL are matched against their full format first.
+
+## B-028: Dependency paths assumed every graph root is the app
+
+- Status: fixed (2026-11-27): gap named in the report; edges come with the npm plugin (phase 3)
+- Found: 2026-11-27, phase 2a, module report
+- Found by: full module check (goof `report.json` paths against goof's `package.json`)
+- Symptom: of 315 goof findings, 194 paths start at `goof@1.0.1`, but 51 start at `snyk@1.278.1`, 36 at `nodemon@2.0.7`, 28 at `browserify@13.3.0` (goof devDependencies), 5 at `uglify-js@2.8.29` and 1 at `kerberos@0.0.24` (not in `package.json`). Read without a note, "snyk > ..." looks like the app's own path.
+- Root cause: `guardian/core/report.py` `paths()` starts from every component with no incoming edge, and Syft 1.57.2 records no edge from the root package to devDependencies (nor any parent for some optional packages). Without a plugin, no ecosystem-neutral rule tells the app root from such a package.
+- Fix: the report states how paths start (`PATH_NOTE` in `report.py`); the Syft behaviour is in `docs/SAFETY.md`; the missing edges are listed in `docs/PHASES.md` Deferred for the npm plugin.
+- Why this fix: guessing the app root by name would be a language rule in core; the note keeps the path honest until a plugin supplies the edges.
+- Regression test: `tests/steps/test_s8_report.py::test_dependency_path_matches_the_lockfile_edges` (asserts the note).
+- Prevention: every count or path in a report is opened and checked against the target's own files (workflow 7b).
+
+## B-029: Three report tests could not fail on the behaviour they named
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module report
+- Found by: break-to-prove (24 of 27 caught on the first run)
+- Symptom: three mutations of `guardian/core/report.py` passed: the scanner-version warning removed; the finding score rendered from `raw_score`; the "Reachability is unknown for n" count replaced by the total.
+- Root cause: weak tests in `tests/steps/test_s8_report.py`: the warning text also appears in each factor's basis; no fixture finding has an override, so score equals raw score; every fixture finding has unknown reachability, so n equals the total.
+- Fix: the scanner-version test checks the warning paragraph itself; a new test floors one finding (raw 45.5, score 65) and checks both numbers; the unknown-count test gives one finding a known level first.
+- Why this fix: each test now holds data where the right and the wrong code differ.
+- Regression test: `test_scanner_chosen_version_reads_as_not_confirmed_with_unknown_path`, `test_override_shows_the_final_score_and_the_raw_one`, `test_unknown_factors_are_flagged_in_words`; each mutation now fails them.
+- Prevention: a test's data must separate the right answer from a plausible wrong one (break-to-prove, workflow 7b).
 

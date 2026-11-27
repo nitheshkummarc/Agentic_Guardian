@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from guardian.core import binaries, dbcache, evidence, proc, workspace
-from guardian.core.models import Component, S2Result, S3Result, S4Result, Score
+from guardian.core.models import Component, S2Result, S3Result, S4Result, S8Result, Score
 from guardian.steps import s2_inventory, s3_risks
 from tests.core.test_dbcache import make_snap
 from tests.fixtures import build
@@ -448,7 +448,7 @@ def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyP
         consent=Consent(by="T", target="x", at="2026-11-27T00:00:00Z"),
         snapshot=None,
     )
-    run = SimpleNamespace(id="r1")
+    run = SimpleNamespace(id="r1", root=Path("r1"))
     called: list[object] = []
     monkeypatch.setattr(cli.s1_intake, "intake", lambda *a, **k: (run, s1))
     monkeypatch.setattr(cli.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
@@ -457,6 +457,7 @@ def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyP
         cli.s3_risks, "risks", lambda run, cfg: (called.append(run), S3Result(status="inconclusive"))[1]
     )
     monkeypatch.setattr(cli.s4_prioritise, "prioritise", lambda run, cfg: S4Result(status="ok"))
+    monkeypatch.setattr(cli.s8_report, "report", lambda r: S8Result(status="ok", files=["report.html"]))
     monkeypatch.setattr(cli.config, "load", lambda path: {"plugins": {"enabled": ["*"], "disabled": []}})
     assert cli.main(["run", "x", "--consent-by", "T"]) == 1
     assert called == [run]

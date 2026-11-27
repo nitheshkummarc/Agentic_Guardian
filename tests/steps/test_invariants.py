@@ -1,4 +1,4 @@
-"""Stage checks after each step on every fixture (testing.md): s1, s2, s3, s4."""
+"""Stage checks after each step on every fixture (testing.md): s1, s2, s3, s4, s8."""
 
 import json
 from datetime import date
@@ -10,10 +10,11 @@ import pytest
 
 from guardian.core import config, dbcache, evidence, identity, plugins, workspace
 from guardian.core.models import S1Result, S2Result, S3Result, S4Result
-from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise
+from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise, s8_report
 from tests.core.test_intel import FakeFeeds
 from tests.fixtures import build
 from tests.steps.test_s3_risks import NO_SOURCE, _expected_groups
+from tests.steps.test_s8_report import Numbers, steps_value
 
 
 def scan_config() -> dict[str, Any]:
@@ -51,6 +52,7 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
                 transport=FakeFeeds().transport(),
                 intel_root=base / "intel",
             )
+        s8_report.report(run)
         out[name] = run.root
     return out
 
@@ -148,3 +150,15 @@ def test_s4_invariants(runs: dict[str, Path], name: str) -> None:
         assert src.status == "ok" and src.evidence is not None
         rec = store.get(src.evidence)
         assert rec["data"]["sha256"] == evidence.sha256(root / rec["ref"]), rec["ref"]
+
+
+@pytest.mark.parametrize("name", build.NAMES)
+def test_s8_invariants(runs: dict[str, Path], name: str) -> None:
+    """s8: report renders on every fixture; every keyed number in report.html equals steps/*.json."""
+    root = runs[name]
+    html = (root / "report.html").read_text(encoding="utf-8")
+    parser = Numbers()
+    parser.feed(html)
+    assert parser.found or not (root / "steps" / "s3.json").is_file()
+    for key, text in parser.found.items():
+        assert float(text) == steps_value(root, key), key

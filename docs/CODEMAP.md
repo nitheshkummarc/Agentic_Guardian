@@ -55,6 +55,11 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Priority` | One finding's score: factors, overrides applied, band and the confidence shown (D59). | done |
 | `IntelSource` | One intel feed in s4: status, cache day, catalog version or score dates, and its evidence id. | done |
 | `S4Result` | steps/s4.json: one priority per finding (highest first), the intel used, counts and notes. | done |
+| `EvidenceRef` | One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing. | done |
+| `Finding` | One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path. | done |
+| `StepLine` | One pipeline step's status in the report, with its notes. | done |
+| `Report` | report.json: the facts report.html is rendered from, copied from the run's step files. | done |
+| `S8Result` | steps/s8.json: the report files written and notes. | done |
 
 ## guardian/core/config.py
 
@@ -300,6 +305,38 @@ s4 prioritise, kind vuln: weighted factors with grades, priors, overrides and ba
 | `prioritise(run, cfg, today, transport, intel_root) -> S4Result` | Score every s3 finding and write steps/s4.json; not_run when s3 found nothing it could scan. | done |
 | `_finish(run, res) -> S4Result` | Write steps/s4.json and the s4 status in run.json. | done |
 
+## guardian/core/report.py
+
+Build report.json from a run's step files and render the self-contained report.html from it.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `STEPS`, `PATH_NOTE`, `BAND_COLOUR`, `CSS` | Steps listed (s8 is the report); how paths start (B-028); band colours (always with the word); inline CSS | done |
+| `_load(run, name, model) -> M \| None` | Return steps/<name>.json through model, or None when the step did not write it. | done |
+| `paths(components, edges) -> dict[str, list[str]]` | Return the shortest path from a root (a component nothing depends on) to every reachable component. | done |
+| `build(run) -> Report` | Collect the run's step files into a Report; missing steps are not_run, nothing is filled in. | done |
+| `_evidence(store, eid) -> EvidenceRef` | Return one evidence record, or a reference marked missing. | done |
+| `_num(x) -> str` | Return a number as plain text that parses back to the same value. | done |
+| `_k(key, value) -> str` | Return a number in a span keyed for the s8 check (every number equals steps/*.json). | done |
+| `_short(purl) -> str` | Return name@version from a purl, for paths and headings. | done |
+| `_advisory_link(adv) -> str` | Return a link to the advisory's public page when its id has a known home, else the plain id. | done |
+| `_band(band) -> str` | Return the band as a word with its colour (text plus colour, frontend.md). | done |
+| `_cvss_rows(fid, scores, chosen) -> str` | Return one table row per CVSS score, the D57 choice marked. | done |
+| `_factor_rows(p) -> str` | Return one table row per score factor: weight, value, grade, basis. | done |
+| `_evidence_items(ids, refs) -> str` | Return list items for evidence ids: kind, a link to the raw file and the recorded excerpt. | done |
+| `_finding(f, refs) -> str` | Return one finding's section. | done |
+| `_overview_score(f) -> str` | Return the band and score cell of the findings table. | done |
+| `render(r) -> str` | Return report.html for a Report: plain HTML and inline CSS, no scripts or outside requests. | done |
+| `write(run, r) -> list[str]` | Write report.json and report.html at the run root; return their names. | done |
+
+## guardian/steps/s8_report.py
+
+s8 report: report.json and report.html from the run's step files; always runs (D31).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `report(run) -> S8Result` | Build and write the report, then steps/s8.json and the s8 status in run.json. | done |
+
 ## guardian/core/proc.py
 
 Run a subprocess with no shell, a timeout, a clean environment and an empty working dir and HOME.
@@ -397,7 +434,7 @@ Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
-Command line entry point (`guardian`, argparse): `run` (s1 to s4 so far), `doctor`. Other commands arrive with their phases.
+Command line entry point (`guardian`, argparse): `run` (s1 to s4, then s8 always), `doctor`. Other commands arrive with their phases.
 
 | Name | Purpose | Status |
 |---|---|---|

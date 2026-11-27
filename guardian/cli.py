@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from guardian.core import binaries, config, plugins, proc, sandbox
-from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise
+from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise, s8_report
 
 
 def doctor_checks() -> list[sandbox.Check]:
@@ -62,6 +62,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     pri = s4_prioritise.prioritise(run, cfg)
     bands = ", ".join(f"{pri.counts.get(f'band_{b}', 0)} {b}" for b in (*s4_prioritise.BANDS, "info"))
     print(f"  s4 {pri.status}: {len(pri.priorities)} scored ({bands}), {pri.counts.get('kev', 0)} in KEV")
+    rep = s8_report.report(run)
+    print(f"  s8 {rep.status}: {', '.join(str(run.root / f) for f in rep.files)}")
     for note in res.notes + inv.notes + vul.notes + pri.notes:
         print(f"  note: {note}")
     return 0 if res.status == inv.status == vul.status == pri.status == "ok" else 1

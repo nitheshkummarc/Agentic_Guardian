@@ -3,7 +3,7 @@
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 and 1 done; phase 2a in progress (vulnerability scan and prioritise vuln committed; report next); progress per phase in `docs/verification/`.
+- **Status:** phases 0, 1 and 2a done; phase 2b next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 

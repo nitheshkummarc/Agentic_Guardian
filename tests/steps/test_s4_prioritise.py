@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from guardian.core import config, evidence, intel, workspace
-from guardian.core.models import Component, S2Result, S3Result, S4Result, Score, Vuln
+from guardian.core.models import Component, S2Result, S3Result, S4Result, S8Result, Score, Vuln
 from guardian.steps import s4_prioritise
 from tests.core.test_intel import INTEL, FakeFeeds
 from tests.fixtures import build
@@ -474,7 +474,7 @@ def test_counts_match_the_priorities(tmp_path: Path) -> None:
 
 
 def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyPatch) -> None:
-    """guardian run calls s4 after s3 on the same run and exits 1 when s4 is not ok."""
+    """guardian run calls s4 after s3, then s8, and exits 1 when s4 is not ok."""
     from types import SimpleNamespace
 
     from guardian import cli
@@ -486,7 +486,7 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
         consent=Consent(by="T", target="x", at="2026-11-27T00:00:00Z"),
         snapshot=None,
     )
-    run = SimpleNamespace(id="r1")
+    run = SimpleNamespace(id="r1", root=Path("r1"))
     order: list[str] = []
     monkeypatch.setattr(cli.s1_intake, "intake", lambda *a, **k: (run, s1))
     monkeypatch.setattr(cli.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
@@ -497,9 +497,14 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
         "prioritise",
         lambda r, cfg: (order.append("s4" if r is run else "other"), S4Result(status="inconclusive"))[1],
     )
+    monkeypatch.setattr(
+        cli.s8_report,
+        "report",
+        lambda r: (order.append("s8"), S8Result(status="ok", files=["report.html"]))[1],
+    )
     monkeypatch.setattr(cli.config, "load", lambda path: {"plugins": {"enabled": ["*"], "disabled": []}})
     assert cli.main(["run", "x", "--consent-by", "T"]) == 1
-    assert order == ["s3", "s4"]
+    assert order == ["s3", "s4", "s8"]  # s8 always runs, even after an s4 that is not ok
 
 
 def test_malformed_cve_ids_never_reach_the_epss_query() -> None:

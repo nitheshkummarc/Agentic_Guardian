@@ -1,7 +1,7 @@
 """Data shapes shared across steps (pydantic); step files are validated against these at write and read."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -250,4 +250,57 @@ class S4Result(Model):
     priorities: list[Priority] = []
     intel: list[IntelSource] = []
     counts: dict[str, int] = {}
+    notes: list[str] = []
+
+
+class EvidenceRef(Model):
+    """One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing."""
+
+    id: str
+    kind: str | None
+    ref: str | None
+    data: dict[str, Any] = {}
+
+
+class Finding(Model):
+    """One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path."""
+
+    vuln: Vuln
+    priority: Priority | None
+    # purls from a root component to this one; [] when no path is known.
+    path: list[str]
+
+
+class StepLine(Model):
+    """One pipeline step's status in the report, with its notes."""
+
+    step: str
+    status: StepStatus
+    notes: list[str] = []
+
+
+class Report(Model):
+    """report.json: the facts report.html is rendered from, copied from the run's step files."""
+
+    run: str
+    target: str
+    commit: str | None
+    created: datetime | None
+    tools: dict[str, str]
+    steps: list[StepLine]
+    counts: dict[str, dict[str, int]]
+    intel: list[IntelSource]
+    db: DbVersions | None
+    findings: list[Finding]
+    evidence: dict[str, EvidenceRef]
+    audit_checked: bool
+    # First broken line of audit.jsonl; None when intact or not checked.
+    audit_broken: int | None
+
+
+class S8Result(Model):
+    """steps/s8.json: the report files written and notes."""
+
+    status: StepStatus
+    files: list[str] = []
     notes: list[str] = []

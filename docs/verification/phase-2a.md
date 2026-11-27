@@ -225,3 +225,90 @@ A first probe hung for minutes: the shell command had a stray `cat >` waiting on
 ### End-to-end result
 
 `results/10-prioritise-vuln/summary.md`: run `20261127T092728Z-d9d0`, 315 findings scored (0 critical, 9 high, 297 medium, 9 low), 1 KEV (jquery 2.2.4, CVE-2020-11023), confidence 65 for 292 and 40 for 23. Reachability and exposure are unknown for every finding until the npm plugin (phase 3).
+
+## Module: report (2026-11-27)
+
+Contents: `guardian/core/report.py` (new: `build()` collects the step files into `Report`, `render()` writes self-contained HTML, `write()`); `guardian/steps/s8_report.py` (new); models `EvidenceRef`, `Finding`, `StepLine`, `Report`, `S8Result`; `guardian run` ends with s8 every time. Tests: `tests/steps/test_s8_report.py`, s8 checks in `tests/steps/test_invariants.py`, CLI tests in `test_s3_risks.py` and `test_s4_prioritise.py` (s8 runs after an s4 that is not ok).
+
+How "every number equals steps/*.json" is checked: each number the HTML shows from a step file sits in an element with a `data-k` key (`count.s3.vulns`, `f.V0001.score`, `f.V0001.factor.severity`, `f.V0001.cvss.0`, ...). The test parses the HTML, resolves each key straight from `steps/*.json` (never through `report.json`) and compares.
+
+### Tests
+
+`uv run pytest`: 510 passed, 1 skipped (`test_every_package`, no plugin folders until phase 3), 547 s, run alone after the last change. The s8 tests were written first and failed on the missing `s8_report` module.
+
+| Promise | Test | Result |
+|---|---|---|
+| Every keyed number in report.html equals steps/*.json, all 9 fixtures (recorded output) | `test_every_number_in_report_html_equals_the_steps` | PASS |
+| Same, on the live pipeline for all 9 fixtures | `test_s8_invariants` | PASS |
+| report.json embeds s3 findings and s4 priorities unchanged, in s4 order | `test_report_json_holds_the_step_facts_unchanged` | PASS |
+| Every CVSS score shown, chosen one marked | `test_every_cvss_score_is_shown_and_the_chosen_one_marked` | PASS |
+| Each factor with value, grade, basis; band in words | `test_each_factor_shows_value_grade_and_basis` | PASS |
+| Path from the lockfile edges (npm-app known answers); path note | `test_dependency_path_matches_the_lockfile_edges` | PASS |
+| Scanner-chosen version reads as not confirmed, path unknown (R3-5) | `test_scanner_chosen_version_reads_as_not_confirmed_with_unknown_path` | PASS |
+| Evidence ids link to their raw files | `test_evidence_ids_link_to_the_raw_output` | PASS |
+| Self-contained, no em dash in our copy, no purple | `test_report_is_self_contained` | PASS |
+| Advisory markup escaped (design rule 7) | `test_advisory_text_is_escaped` | PASS |
+| s8 always runs: missing s3 and s4 shown as not run; s3 without s4 shown as not scored | `test_missing_steps_still_give_a_report`, `test_s4_missing_keeps_findings_unscored` | PASS |
+| Audit chain intact, or the broken line after tampering | `test_audit_chain_check_is_reported` | PASS |
+| Floored score and raw score both shown | `test_override_shows_the_final_score_and_the_raw_one` | PASS |
+| Missing evidence record named, not fatal | `test_missing_evidence_record_is_named_not_fatal` | PASS |
+| Unknown reachability counted from the data | `test_unknown_factors_are_flagged_in_words` | PASS |
+
+### Break-to-prove
+
+27 mutations over `report.py`, `s8_report.py` and `cli.py`: 24 of 27 failed their test on the first run; 3 survived (scanner-version warning, score versus raw score, unknown-reachability count), weak tests logged as B-029 and tightened; all 3 now fail. Final: 27 of 27.
+
+### Static checks
+
+`uv run ruff check guardian tests scripts`: passed. `uv run ruff format --check`: 70 files already formatted. `uv run mypy guardian/`: no issues in 30 source files.
+
+### Full module check (workflow 7b)
+
+| Item | Result |
+|---|---|
+| Outputs vs known answers | goof `report.html` (`results/11-report/raw/check.txt`): 3,773 keyed numbers, 0 mismatches against `steps/*.json`; 315 sections in s4 order; 1,564 CVSS rows = scores stored, 304 marked chosen = findings with a chosen CVSS; 652 evidence records cited, 0 missing; audit chain intact; no outside requests |
+| Dependency paths opened against goof's `package.json` | 121 of 315 paths start at a package with no parent edge in Syft's graph (devDependencies snyk, nodemon, browserify; orphans uglify-js, kerberos): B-028, named in the report, edges deferred to the npm plugin |
+| Copy rules | 1 em dash, inside the js-yaml advisory summary (quoted data, kept verbatim); none in our copy (fixture test) |
+| Dead code, duplicate bodies, dynamic dispatch, docstrings | none; three `HTMLParser` hook methods in the test are called by the parser (false positives) |
+| Leakage | Gitleaks with our config: 0 over history, 0 over the 205 files to commit; text scan: 0 hits |
+| Root cause of every finding | B-028 (`report.paths()` and Syft's edges), B-029 (weak tests in `test_s8_report.py`) |
+
+### Review (ponytail-review checklist on the diff)
+
+| Finding | Case | Fix |
+|---|---|---|
+| Evidence records typed `Any` | a wrong record shape would pass mypy | typed `dict[str, EvidenceRef]` |
+| Scanner-version warning tied to s4 | with s4 missing, a scanner-chosen finding showed no warning | the warning comes from `version_source` alone |
+| Overview scores not keyed | the findings table showed numbers the s8 check did not cover | keyed `o.<id>.score` |
+
+Checked with no finding: all advisory and tool text goes through `html.escape`; links are the advisory's public page or a run-relative raw file; one breadth-first search over the edges per report (3,213 edges on goof).
+
+### End-to-end result
+
+`results/11-report/summary.md`: run `20261127T094735Z-3e06`, `report.html` 1.3 MB with 315 findings, every number equal to the step files.
+
+## Phase 2a done when (DESIGN.md section 12): "vulnerabilities and scores for every fixture; report renders"
+
+Command: `uv run pytest` (510 passed, 1 skipped), which runs s1, s2, s3 (live, on snapshot `2026-11-27`), s4 (recorded KEV and EPSS) and s8 on every fixture in `tests/steps/test_invariants.py`. Per-fixture output read from the test's run folders:
+
+| Fixture | s3 | Findings | s4 | Scored | Bands c/h/m/l/i | KEV | report.html |
+|---|---|---|---|---|---|---|---|
+| npm-app | ok | 13 | ok | 13 | 0/0/13/0/0 | 0 | renders, 60,404 bytes |
+| python-app | ok | 20 | ok | 20 | 0/0/20/0/0 | 0 | renders, 94,556 bytes |
+| python-pyproject-app | ok | 0 | ok | 0 | 0/0/0/0/0 | 0 | renders, 6,279 bytes |
+| go-app | ok | 5 | ok | 5 | 0/0/5/0/0 | 0 | renders, 26,161 bytes |
+| mixed-app | ok | 22 | ok | 22 | 0/0/22/0/0 | 0 | renders, 104,234 bytes |
+| maven-app | ok | 8 | ok | 8 | 0/4/4/0/0 | 2 (CVE-2021-44228, CVE-2021-45046) | renders, 41,939 bytes |
+| unknown-lang | ok | 0 | ok | 0 | 0/0/0/0/0 | 0 | renders, 6,271 bytes |
+| planted-secrets | ok | 0 | ok | 0 | 0/0/0/0/0 | 0 | renders, 6,274 bytes |
+| hostile-config | ok | 14 | ok | 14 | 0/0/14/0/0 | 0 | renders, 65,000 bytes |
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| Vulnerabilities for every fixture | every expected advisory in `tests/expected/*.toml` found, from both scanners | `test_s3_live_findings_match_known_answers`: all 8 fixtures with a tool source; python-pyproject-app 0 (named gap, Python plugin in phase 6); unknown-lang and planted-secrets list no vulnerable package | PASS |
+| Scores for every fixture | one score per finding, 0..100, band from the thresholds, weights summing to 100, evidence existing | `test_s4_invariants`: 9 of 9 | PASS |
+| Band calibration (vuln cases) | reachable KEV Critical; dev-only low-EPSS at most Medium | `tests/steps/test_band_calibration.py`: both | PASS |
+| Report renders | report.html and report.json on every fixture; every number equal to steps/*.json | `test_s8_invariants`: 9 of 9 | PASS |
+| End to end on the test target | s1 to s8 ok on goof | results 09, 10, 11 | PASS |
+
+Phase 2a is done. Open items carried forward (`docs/PHASES.md` Deferred): reachability and exposure use priors until the npm plugin; report paths for dev-only and orphan packages start at those packages (B-028); intel cache folders are not pruned.

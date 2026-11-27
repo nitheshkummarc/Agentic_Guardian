@@ -1,0 +1,366 @@
+"""Build report.json from a run's step files and render the self-contained report.html from it."""
+
+import json
+from collections import deque
+from html import escape
+from typing import TypeVar
+from urllib.parse import unquote
+
+from pydantic import BaseModel
+
+from guardian.core import audit, evidence, workspace
+from guardian.core.models import (
+    Edge,
+    EvidenceRef,
+    Finding,
+    Priority,
+    Report,
+    RunMeta,
+    S1Result,
+    S2Result,
+    S3Result,
+    S4Result,
+    Score,
+    StepLine,
+)
+
+M = TypeVar("M", bound=BaseModel)
+# s8 is the report itself.
+STEPS = ("s1", "s2", "s3", "s4", "s5", "s6", "s7")
+# B-028: a graph root is not always the app; some lockfiles give no edge from the app to dev-only packages.
+PATH_NOTE = (
+    "Dependency paths start at a package nothing in the SBOM graph depends on: usually the app itself, "
+    "but also a package whose parent edge the SBOM does not record, such as a development-only dependency "
+    "in some lockfiles. Until an ecosystem plugin adds those edges, such a path starts at that package."
+)
+BAND_COLOUR = {
+    "critical": "#b3261e",
+    "high": "#c2410c",
+    "medium": "#8a6100",
+    "low": "#2f6f3e",
+    "info": "#57606a",
+}
+
+
+def _load(run: workspace.Run, name: str, model: type[M]) -> M | None:
+    """Return steps/<name>.json through model, or None when the step did not write it."""
+    path = run.root / "steps" / f"{name}.json"
+    return model.model_validate_json(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def paths(components: list[str], edges: list[Edge]) -> dict[str, list[str]]:
+    """Return the shortest path from a root (a component nothing depends on) to every reachable component."""
+    deps: dict[str, list[str]] = {}
+    for e in edges:
+        deps.setdefault(e.src, []).append(e.dst)
+    has_parent = {e.dst for e in edges}
+    found = {c: [c] for c in components if c not in has_parent}
+    queue = deque(found)
+    while queue:
+        cur = queue.popleft()
+        for nxt in sorted(deps.get(cur, [])):
+            if nxt not in found:
+                found[nxt] = [*found[cur], nxt]
+                queue.append(nxt)
+    return found
+
+
+def build(run: workspace.Run) -> Report:
+    """Collect the run's step files into a Report; missing steps are not_run, nothing is filled in."""
+    meta_path = run.root / "run.json"
+    meta = RunMeta.model_validate_json(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else None
+    s1, s2 = _load(run, "s1", S1Result), _load(run, "s2", S2Result)
+    s3, s4 = _load(run, "s3", S3Result), _load(run, "s4", S4Result)
+    notes = {"s1": s1, "s2": s2, "s3": s3, "s4": s4}
+    steps = [
+        StepLine(
+            step=n,
+            status=(meta.steps.get(n, "not_run") if meta else "not_run"),
+            notes=getattr(notes.get(n), "notes", []) or [],
+        )
+        for n in STEPS
+    ]
+    for line in steps:
+        if line.step in notes and notes[line.step] is None:
+            line.status = "not_run"
+    route = paths([c.purl for c in s2.components], s2.edges) if s2 else {}
+    scored = {p.finding: p for p in s4.priorities} if s4 else {}
+    vulns = s3.vulns if s3 else []
+    order = {p.finding: i for i, p in enumerate(s4.priorities)} if s4 else {}
+    vulns = sorted(vulns, key=lambda v: (order.get(v.id, len(order)), v.id))
+    findings = [Finding(vuln=v, priority=scored.get(v.id), path=route.get(v.purl, [])) for v in vulns]
+    cited = {e for v in vulns for e in v.evidence}
+    cited |= {e for p in scored.values() for f in p.factors for e in f.evidence}
+    cited |= {s.evidence for s in (s4.intel if s4 else []) if s.evidence}
+    store = evidence.Store(run.root / "evidence.jsonl")
+    log = run.root / "audit.jsonl"
+    return Report(
+        run=run.id,
+        target=meta.target if meta else "",
+        commit=s1.snapshot.commit if s1 and s1.snapshot else None,
+        created=meta.created if meta else None,
+        tools=meta.tools if meta else {},
+        steps=steps,
+        counts={n: r.counts for n, r in (("s2", s2), ("s3", s3), ("s4", s4)) if r is not None},
+        intel=s4.intel if s4 else [],
+        db=s3.db if s3 else None,
+        findings=findings,
+        evidence={e: _evidence(store, e) for e in sorted(cited)},
+        audit_checked=log.is_file(),
+        audit_broken=audit.verify(log) if log.is_file() else None,
+    )
+
+
+def _evidence(store: evidence.Store, eid: str) -> EvidenceRef:
+    """Return one evidence record, or a reference marked missing."""
+    try:
+        rec = store.get(eid)
+    except KeyError:
+        return EvidenceRef(id=eid, kind=None, ref=None)
+    return EvidenceRef(id=eid, kind=rec["kind"], ref=rec["ref"], data=rec["data"])
+
+
+def _num(x: float) -> str:
+    """Return a number as plain text that parses back to the same value."""
+    if isinstance(x, int):
+        return str(x)
+    text = repr(float(x))
+    return f"{x:.10f}".rstrip("0").rstrip(".") if "e" in text else text
+
+
+def _k(key: str, value: float) -> str:
+    """Return a number in a span keyed for the s8 check (every number equals steps/*.json)."""
+    return f'<span data-k="{escape(key)}">{_num(value)}</span>'
+
+
+def _short(purl: str) -> str:
+    """Return name@version from a purl, for paths and headings."""
+    body = purl.split(":", 1)[-1].split("?", 1)[0]
+    return unquote(body.split("/", 1)[-1]) if "/" in body else unquote(body)
+
+
+def _advisory_link(adv: str) -> str:
+    """Return a link to the advisory's public page when its id has a known home, else the plain id."""
+    if adv.startswith("GHSA-"):
+        url = f"https://github.com/advisories/{adv}"
+    elif adv.startswith("CVE-"):
+        url = f"https://nvd.nist.gov/vuln/detail/{adv}"
+    else:
+        url = f"https://osv.dev/vulnerability/{adv}"
+    return f'<a href="{escape(url)}">{escape(adv)}</a>'
+
+
+def _band(band: str) -> str:
+    """Return the band as a word with its colour (text plus colour, frontend.md)."""
+    return f'<span class="band" style="--c:{BAND_COLOUR[band]}">{band.capitalize()}</span>'
+
+
+def _cvss_rows(fid: str, scores: list[Score], chosen: Score | None) -> str:
+    """Return one table row per CVSS score, the D57 choice marked."""
+    rows = []
+    for i, s in enumerate(scores):
+        mark = " chosen" if s == chosen else ""
+        value = _k(f"f.{fid}.cvss.{i}", s.score) if s.score is not None else "none"
+        rows.append(
+            f'<tr class="cvss-row{mark}"><td>{escape(s.tool)}</td><td>{escape(s.source)}</td>'
+            f"<td>{escape(s.version or 'unknown')}</td><td>{value}</td>"
+            f"<td><code>{escape(s.vector or '')}</code></td><td>{'chosen' if mark else ''}</td></tr>"
+        )
+    return "".join(rows)
+
+
+def _factor_rows(p: Priority) -> str:
+    """Return one table row per score factor: weight, value, grade, basis."""
+    return "".join(
+        f"<tr><td>{escape(f.name.replace('_', ' '))}</td><td>{f.weight}</td>"
+        f"<td>{_k(f'f.{p.finding}.factor.{f.name}', f.value)}</td><td>{escape(f.grade)}</td>"
+        f"<td>{escape(f.basis)}</td></tr>"
+        for f in p.factors
+    )
+
+
+def _evidence_items(ids: list[str], refs: dict[str, EvidenceRef]) -> str:
+    """Return list items for evidence ids: kind, a link to the raw file and the recorded excerpt."""
+    items = []
+    for eid in ids:
+        e = refs[eid]
+        if e.kind is None:
+            items.append(f"<li>{escape(eid)}: record missing from evidence.jsonl</li>")
+            continue
+        excerpt = escape(json.dumps(e.data, sort_keys=True))
+        items.append(
+            f'<li>{escape(eid)} {escape(e.kind)}: <a href="{escape(e.ref or "")}">{escape(e.ref or "")}</a>'
+            f" <code>{excerpt}</code></li>"
+        )
+    return "".join(items)
+
+
+def _finding(f: Finding, refs: dict[str, EvidenceRef]) -> str:
+    """Return one finding's section."""
+    v, p = f.vuln, f.priority
+    fid = v.id
+    if p is None:
+        head = '<p class="score">not scored (s4 did not run)</p>'
+        factors = ""
+    else:
+        raw = _k(f"f.{fid}.raw_score", p.raw_score)
+        overrides = f" Overrides: {escape(', '.join(p.overrides))} (raw {raw})." if p.overrides else ""
+        head = (
+            f'<p class="score">{_band(p.band)} score {_k(f"f.{fid}.score", p.score)} of 100, '
+            f"confidence {_k(f'f.{fid}.confidence', p.confidence)} of 100.{overrides}</p>"
+        )
+        factors = (
+            '<div class="scroll"><table><caption>Score factors</caption>'
+            "<tr><th>Factor</th><th>Weight</th><th>Value</th><th>Grade</th><th>Basis</th></tr>"
+            f"{_factor_rows(p)}</table></div>"
+        )
+    # R3-5: a scanner-chosen version never reads as installed.
+    unconfirmed = (
+        '<p class="warn">Version chosen by the scanner, not confirmed installed.</p>'
+        if v.version_source == "scanner"
+        else ""
+    )
+    path = " &gt; ".join(escape(_short(x)) for x in f.path) if f.path else "path unknown"
+    ids = v.evidence + [e for x in (p.factors if p else []) if x.name == "exploitability" for e in x.evidence]
+    cvss = (
+        '<div class="scroll"><table><caption>CVSS scores reported by the tools</caption>'
+        "<tr><th>Tool</th><th>Source</th><th>CVSS version</th><th>Base score</th>"
+        "<th>Vector</th><th></th></tr>"
+        f"{_cvss_rows(fid, v.scores, v.cvss)}</table></div>"
+        if v.scores
+        else f"<p>No CVSS score from either tool; label {escape(v.severity or 'none')}.</p>"
+    )
+    return (
+        f'<section class="finding" id="{escape(fid)}"><h3>{escape(fid)} {escape(_short(v.purl))} '
+        f"{_advisory_link(v.advisory)}</h3>{head}{unconfirmed}"
+        f"<p>{escape(v.summary or 'No summary in the advisory records.')}</p>"
+        f"<dl><dt>Package</dt><dd><code>{escape(v.purl)}</code></dd>"
+        f"<dt>Dependency path</dt><dd>{path}</dd>"
+        f"<dt>Found by</dt><dd>{escape(', '.join(v.found_by))}</dd>"
+        f"<dt>Also known as</dt><dd>{', '.join(_advisory_link(a) for a in v.aliases) or 'none'}</dd>"
+        f"<dt>Fixed in</dt><dd>{escape(', '.join(v.fixed_in) or 'no fixed version listed')}</dd>"
+        f"<dt>Files</dt><dd>{escape(', '.join(v.locations) or 'unknown')}</dd></dl>"
+        f"{cvss}{factors}<h4>Evidence</h4><ul>{_evidence_items(ids, refs)}</ul></section>"
+    )
+
+
+CSS = """
+:root{--bg:#fbfbf9;--fg:#1d1f21;--muted:#5b6168;--line:#d9dcd6;--card:#ffffff;--warn:#8a3b00}
+@media (prefers-color-scheme:dark){:root{--bg:#141618;--fg:#e8e6e1;--muted:#a3a8ad;
+--line:#33383c;--card:#1c1f22;--warn:#f0a35e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:1.6rem;margin:.5rem 0}h2{margin-top:2rem;border-bottom:1px solid var(--line)}
+.meta,caption,.muted{color:var(--muted)}caption{text-align:left;padding:.25rem 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:.5rem 0}
+th,td{border-bottom:1px solid var(--line);padding:.5rem;text-align:left;vertical-align:top}
+.finding{background:var(--card);border:1px solid var(--line);border-radius:6px;
+padding:12px 16px;margin:16px 0}
+.band{font-weight:700;color:var(--c);border-left:4px solid var(--c);padding-left:6px}
+.warn{color:var(--warn)}code{font-size:.85em;overflow-wrap:anywhere}
+a{color:inherit;text-decoration:underline}a:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
+td a{display:inline-block;min-height:44px;padding:10px 0}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dd{margin:0;overflow-wrap:anywhere}
+.cvss-row.chosen{font-weight:600}
+@media (max-width:600px){dl{grid-template-columns:1fr}dt{font-weight:600}}
+@media (prefers-reduced-motion:reduce){*{transition:none;animation:none}}
+"""
+
+
+def _overview_score(f: Finding) -> str:
+    """Return the band and score cell of the findings table."""
+    if f.priority is None:
+        return "not scored"
+    return f"{_band(f.priority.band)} {_k(f'o.{f.vuln.id}.score', f.priority.score)}"
+
+
+def render(r: Report) -> str:
+    """Return report.html for a Report: plain HTML and inline CSS, no scripts or outside requests."""
+    pri = [f.priority for f in r.findings if f.priority is not None]
+    unknown = {
+        name: sum(any(x.name == name and x.grade == "unknown" for x in p.factors) for p in pri)
+        for name in ("reachability", "exposure")
+    }
+    steps = "".join(
+        f"<tr><td>{s.step}</td><td>{escape(s.status.replace('_', ' '))}</td>"
+        f"<td>{'<br>'.join(escape(n) for n in s.notes)}</td></tr>"
+        for s in r.steps
+    )
+    counts = "".join(
+        f"<tr><td>{n}</td><td>{escape(k.replace('_', ' '))}</td><td>{_k(f'count.{n}.{k}', v)}</td></tr>"
+        for n, table in r.counts.items()
+        for k, v in table.items()
+    )
+    intel = (
+        "".join(
+            f"<li>{escape(s.name.upper())}: {escape(s.status.replace('_', ' '))}"
+            f"{', catalog ' + escape(s.version) if s.version and s.name == 'kev' else ''}"
+            f"{', scores dated ' + escape(s.version) if s.version and s.name == 'epss' else ''}"
+            f"{', cache day ' + escape(s.day) if s.day else ''}{'; ' + escape(s.note) if s.note else ''}</li>"
+            for s in r.intel
+        )
+        or "<li>No intel lookup in this run (s4 not run).</li>"
+    )
+    flags = (
+        f'<p class="warn">Reachability is unknown for {unknown["reachability"]} of {len(pri)} findings and '
+        f"exposure for {unknown['exposure']}: those factors use their priors, so the order rests mostly on "
+        "severity and exploitation data. Confidence shows how much of each score is known.</p>"
+        if pri
+        else ""
+    )
+    rows = "".join(
+        f'<tr><td><a href="#{escape(f.vuln.id)}">{escape(f.vuln.id)}</a></td>'
+        f"<td>{_overview_score(f)}</td>"
+        f"<td>{escape(_short(f.vuln.purl))}</td><td>{escape(f.vuln.advisory)}</td>"
+        f"<td>{'KEV' if f.priority and f.priority.kev else ''}</td>"
+        f"<td>{escape(', '.join(f.vuln.fixed_in[:2]) or 'none listed')}</td></tr>"
+        for f in r.findings
+    )
+    audit_line = (
+        "Audit chain: not checked (no audit.jsonl)."
+        if not r.audit_checked
+        else "Audit chain: intact."
+        if r.audit_broken is None
+        else f'<strong class="warn">Audit chain: broken at line {r.audit_broken} of audit.jsonl.</strong>'
+    )
+    db = (
+        f"Vulnerability database snapshot {escape(r.db.snapshot)}."
+        if r.db
+        else "No vulnerability database used."
+    )
+    tools = ", ".join(f"{escape(k)} {escape(v)}" for k, v in sorted(r.tools.items()))
+    body = (
+        f'<h1>Supply Guardian report</h1><p class="meta">Target {escape(r.target)}'
+        f"{' at ' + escape(r.commit) if r.commit else ''}. Run {escape(r.run)}"
+        f"{f', created {r.created:%Y-%m-%d %H:%M} UTC' if r.created else ''}. "
+        f"Tools: {tools}. {db}</p>"
+        '<h2>Steps</h2><div class="scroll"><table><tr><th>Step</th><th>Status</th><th>Notes</th></tr>'
+        f"{steps}</table></div>"
+        f"<p>AI opinion: none. No agent ran in this run.</p>"
+        f'<h2>Counts</h2><div class="scroll"><table><tr><th>Step</th><th>What</th><th>Count</th></tr>{counts}'
+        f"<tr><td>s3</td><td>findings listed below</td><td>{_k('len.s3.vulns', len(r.findings))}</td></tr>"
+        "</table></div>"
+        f"<h2>Exploitation data</h2><ul>{intel}</ul>{flags}"
+        "<h2>Findings, highest score first</h2>"
+        f"<p>{PATH_NOTE}</p>"
+        '<div class="scroll"><table>'
+        "<tr><th>Finding</th><th>Band and score</th>"
+        f"<th>Package</th><th>Advisory</th><th>KEV</th><th>Fixed in</th></tr>{rows}</table></div>"
+        f"{''.join(_finding(f, r.evidence) for f in r.findings)}"
+        f"<h2>Integrity</h2><p>{audit_line}</p>"
+    )
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>Supply Guardian report {escape(r.run)}</title><style>{CSS}</style></head>"
+        f"<body><main>{body}</main></body></html>"
+    )
+
+
+def write(run: workspace.Run, r: Report) -> list[str]:
+    """Write report.json and report.html at the run root; return their names."""
+    run.write_json("report.json", r)
+    workspace.write_atomic(run.root / "report.html", render(r).encode("utf-8"))
+    return ["report.json", "report.html"]
