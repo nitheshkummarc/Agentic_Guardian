@@ -1,8 +1,18 @@
 """Evidence store: append-only evidence.jsonl, one record per fact, ids E0001, E0002, ..."""
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
+
+
+def sha256(path: Path) -> str:
+    """Return the SHA-256 hex of a file, read in 1 MiB chunks."""
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 class Store:

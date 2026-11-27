@@ -383,15 +383,15 @@
   "osv": {
     "go-app": {
       "exit": 1,
-      "stderr": "\nScanned @@FIXTURE@@\\go.mod file and found 2 packages\nEnd status: 17 dirs visited, 46 inodes visited, 1 Extract calls, 10.4909ms elapsed, 10.4909ms wall time\nLoaded Go local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Go/all.zip\nSkipping call analysis on Go code since Go is not installed.\n"
+      "stderr": "\\probe\\fixtures\\go-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\go.mod file and found 2 packages\nEnd status: 17 dirs visited, 46 inodes visited, 1 Extract calls, 42.5498ms elapsed, 42.5498ms wall time\nLoaded Go local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Go/all.zip\n"
     },
     "hostile-config": {
       "exit": 1,
-      "stderr": "tile-config\\requirements.txt file and found 1 package\nEnd status: 35 dirs visited, 91 inodes visited, 2 Extract calls, 13.0699ms elapsed, 13.0699ms wall time\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\n"
+      "stderr": "tile-config\\requirements.txt file and found 1 package\nEnd status: 35 dirs visited, 91 inodes visited, 2 Extract calls, 28.7068ms elapsed, 28.7068ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\n"
     },
     "hostile-config.gitignore": {
       "exit": 128,
-      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 1 dirs visited, 1 inodes visited, 0 Extract calls, 1.9105ms elapsed, 1.9105ms wall time\nNo package sources found, --help for usage information.\n"
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 1 dirs visited, 1 inodes visited, 0 Extract calls, 0s elapsed, 0s wall time\nNo package sources found, --help for usage information.\n"
     },
     "hostile-config.repo-config": {
       "exit": 0,
@@ -399,31 +399,31 @@
     },
     "maven-app": {
       "exit": 1,
-      "stderr": "xml file and found 1 package\nEnd status: 16 dirs visited, 43 inodes visited, 1 Extract calls, 9.303ms elapsed, 9.303ms wall time\nWarning: enricher transitivedependency/pomxml may be risky when run on untrusted artifacts. Please ensure you trust the source code and artifacts.\nLoaded Maven local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Maven/all.zip\n"
+      "stderr": "\\fixtures\\maven-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\pom.xml file and found 1 package\nEnd status: 16 dirs visited, 43 inodes visited, 1 Extract calls, 15.4ms elapsed, 15.4ms wall time\nLoaded Maven local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/Maven/all.zip\n"
     },
     "mixed-app": {
       "exit": 1,
-      "stderr": "ixed-app\\web\\package-lock.json file and found 1 package\nEnd status: 28 dirs visited, 67 inodes visited, 2 Extract calls, 8.1164ms elapsed, 8.1164ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\n"
+      "stderr": "ed-app\\web\\package-lock.json file and found 1 package\nEnd status: 28 dirs visited, 67 inodes visited, 2 Extract calls, 44.0577ms elapsed, 44.0577ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\n"
     },
     "npm-app": {
       "exit": 1,
-      "stderr": "es\\npm-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\package-lock.json file and found 5 packages\nEnd status: 18 dirs visited, 49 inodes visited, 1 Extract calls, 8.3001ms elapsed, 8.3001ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\n"
+      "stderr": "\\npm-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\package-lock.json file and found 5 packages\nEnd status: 18 dirs visited, 49 inodes visited, 1 Extract calls, 23.1434ms elapsed, 23.1434ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\n"
     },
     "planted-secrets": {
       "exit": 128,
-      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 39 dirs visited, 90 inodes visited, 0 Extract calls, 9.9055ms elapsed, 9.9055ms wall time\nNo package sources found, --help for usage information.\n"
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 39 dirs visited, 90 inodes visited, 0 Extract calls, 50.4967ms elapsed, 50.4967ms wall time\nNo package sources found, --help for usage information.\n"
     },
     "python-app": {
       "exit": 1,
-      "stderr": "1.1\"\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\nError during extraction: (extracting as transitivedependency/requirements) failed resolution for @@FIXTURE@@/requirements.txt: resolution impossible:\nrequirements conflict: urllib3: \"==1.24.1,<1.24,>=1.21.1\"\n\n"
+      "stderr": "-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\requirements.txt file and found 3 packages\nEnd status: 17 dirs visited, 46 inodes visited, 1 Extract calls, 23.4869ms elapsed, 23.4869ms wall time\nLoaded PyPI local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/PyPI/all.zip\n"
     },
     "python-pyproject-app": {
       "exit": 128,
-      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 19 dirs visited, 49 inodes visited, 0 Extract calls, 8.0117ms elapsed, 8.0117ms wall time\nNo package sources found, --help for usage information.\n"
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 19 dirs visited, 49 inodes visited, 0 Extract calls, 8.1533ms elapsed, 8.1533ms wall time\nNo package sources found, --help for usage information.\n"
     },
     "unknown-lang": {
       "exit": 128,
-      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 19 dirs visited, 49 inodes visited, 0 Extract calls, 4.9898ms elapsed, 4.9898ms wall time\nNo package sources found, --help for usage information.\n"
+      "stderr": "Scanning dir @@FIXTURE@@\nStarting filesystem walk for root: D:\\\nEnd status: 19 dirs visited, 49 inodes visited, 0 Extract calls, 14.3179ms elapsed, 14.3179ms wall time\nNo package sources found, --help for usage information.\n"
     }
   },
   "osv_db": {

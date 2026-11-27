@@ -81,3 +81,15 @@ Two reviews of design v3.1 were checked claim by claim on 26 Nov 2026. Each row 
 | R2-22 | Add decision rows for the new fixes | n/a | **Accept** | D37 to D49 (§13) |
 | R2-23 | Keep reuse and prompt notes private; label rows Copy, Adapt or Rewrite; check licence and hackathon terms | Old §14 said "write fresh" but its table said "Port" | **Accept** | Moved to `notes/REUSE_AND_PROMPTS.md` (keep out of the public repo) with Copy, Adapt or Rewrite labels and an ownership note; DESIGN.md keeps one sentence (§14, D49) |
 | R2-24 | Reword the R2 claim in §17 | see R2-5 | **Accept** | §17 |
+
+## Owner review of the phase 2a vulnerability scan module (27 Nov 2026, design v3.6)
+
+| # | Claim | Verified | Decision | Change |
+|---|---|---|---|---|
+| R3-1 | deps.dev and npm audit are not independent of OSV and GHSA; a cross-check against them tests matching and parsing, not truth | docs.deps.dev: "the security advisories from OSV"; GitHub Advisory Database docs list NVD, npm security advisories, PyPA, Go vulncheck and RustSec as sources; npm audit's docs did not load, so its source is unconfirmed | **Accept** | No deps.dev cross-check; section 11 names scanner agreement as a matching and parsing check |
+| R3-2 | Taking the highest CVSS across tools biases upward and mixes versions; store every score with version, vector and tool, and choose by a documented rule | debug GHSA-gxpj-cx7g-858c: GHSA 3.7 (CVSS 3.1), NVD 5.3 (CVSS 3.0); urllib3 GHSA-gm62-xv2j-4w53 has only a CVSS 4.0 score (8.9) | **Accept** | `Score` {tool, source, version, vector, score} on every finding; publisher-first choice rule (Task 3, D57) |
+| R3-3 | Expected answers built from osv.dev are circular for OSV-Scanner | `tests/expected/*.toml` cite OSV API queries | **Accept** | 8 advisories read from their GHSA pages into `tests/expected/ghsa-checked.toml` before tool output for them was read (one, debug GHSA-gxpj, after); `test_finding_matches_the_publisher_page` (section 11) |
+| R3-4 | A no-CVSS, no-CVE advisory: severity from the label (heuristic), exploitability unknown, never 0; unknown must lower the confidence shown | goof: 11 such findings, all GHSA-only, labels agree in both tools | **Accept** | Task 3 text; tests come with s4 (prioritise vuln) |
+| R3-5 | A version chosen by the scanner is possible, never confirmed | B-009 (flask `>=2.0`) | **Accept** | s3 labels it `version_source = "scanner"` (tested); the s4 test that it never scores as confirmed comes with s4 |
+| R3-6 | `--no-resolve --no-call-analysis all` change results and must be written down | B-020, B-021 | **Accept** | Design rule 9, section 9, D58 |
+

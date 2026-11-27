@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 
 StepStatus = Literal["ok", "not_run", "inconclusive", "failed"]
 History = Literal["full", "shallow", "none"]
+Severity = Literal["critical", "high", "medium", "low"]
 
 
 class Model(BaseModel):
@@ -132,4 +133,65 @@ class S2Result(Model):
     counts: dict[str, int] = {}
     raw: dict[str, str] = {}
     plugin_errors: list[PluginError] = []
+    notes: list[str] = []
+
+
+class Score(Model):
+    """One CVSS score as a tool reported it: where it came from, CVSS version, vector and base score."""
+
+    tool: str
+    # Grype: record namespace, "/<scorer>" for NVD-listed scores; OSV-Scanner: advisory id or max_severity.
+    source: str
+    version: str | None
+    vector: str | None
+    score: float | None
+
+
+class Vuln(Model):
+    """One advisory on one component: Grype and OSV-Scanner records merged by shared ids (D5)."""
+
+    id: str
+    purl: str
+    advisory: str
+    aliases: list[str]
+    found_by: list[str]
+    severity: Severity | None
+    # Every score each tool gave; cvss is the one chosen by s3_risks.choose_cvss (D57).
+    scores: list[Score]
+    cvss: Score | None
+    fixed_in: list[str]
+    # scanner: no inventory component has this version, the scanner chose it (B-009).
+    version_source: Literal["inventory", "scanner"]
+    locations: list[str]
+    summary: str | None
+    evidence: list[str]
+
+
+class DbVersions(Model):
+    """raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44)."""
+
+    snapshot: str
+    grype: dict[str, str]
+    osv: dict[str, str]
+
+
+class ScanRun(Model):
+    """One scanner run in s3: exit code, outcome and the evidence id of its raw output."""
+
+    tool: str
+    version: str
+    exit_code: int | None
+    status: StepStatus
+    evidence: str | None = None
+    note: str | None = None
+
+
+class S3Result(Model):
+    """steps/s3.json: merged vulnerabilities, each scanner run, the database snapshot used, and counts."""
+
+    status: StepStatus
+    vulns: list[Vuln] = []
+    scans: list[ScanRun] = []
+    db: DbVersions | None = None
+    counts: dict[str, int] = {}
     notes: list[str] = []

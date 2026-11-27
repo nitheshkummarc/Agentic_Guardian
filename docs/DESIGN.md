@@ -1,25 +1,22 @@
-# Supply Guardian: design v3.5
+# Supply Guardian: design v3.6
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 and 1 done; phase 2a next; progress per phase in `docs/verification/`.
+- **Status:** phases 0 and 1 done; phase 2a in progress (vulnerability scan ready); progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
-## What changed from v3.4
+## What changed from v3.5
 
 Earlier changes are in `CHANGELOG.md`.
 
 | Change | Section |
 |---|---|
-| `core/http.py` refuses cross-host redirects by default; a caller may pass an explicit per-call redirect map (origin host to one allowed target host). Only `scripts/setup_tools.py` uses it, for GitHub release assets, which always redirect to `release-assets.githubusercontent.com`; the SHA-256 in `tools.lock` is still checked | 9, 13 D55 |
-| Sandbox images pinned by digest in `tools.lock`: `node:22-bookworm-slim` (npm) and `python:3.11-slim-bookworm` (Python), linux/amd64 | 9, 13 D56 |
-| Default agent provider and model: Groq, `llama-3.3-70b-versatile`; Gemini and DeepSeek stay selectable | 10, 13 D51 |
-| CLI uses `argparse` from the standard library; no CLI dependency | 5, 13 D1 |
-| OSV-Scanner skips `.gitignore`-matched files by default; design rule 9 adds `--no-ignore`, and the config-sweep fixture plants a hostile `.gitignore` | 4 (rule 9), 11 |
-| `scripts/probe_tools.py` added: the phase 0 tool probe that records real tool output under `tests/fixtures/tool-output/` | 5 |
-| `requirements.txt` exported from `uv.lock` (runtime pins, no hashes) for pip users; `uv.lock` stays the source | 5 |
+| OSV-Scanner always runs with `--no-resolve --no-call-analysis all`: `--offline-vulnerabilities` alone still resolves manifests over the network (deps.dev, registries) and runs Go call analysis, which builds the analysed code. Results change: manifest-only ecosystems (`requirements.txt`, `pom.xml`) get no transitive packages from OSV-Scanner; deps.dev stays the opt-in path (D4) | 4 (rule 9), 9, 13 D58 |
+| Every CVSS score each tool reports is stored as {tool, source, version, vector, score}; one is chosen by a fixed rule: the advisory publisher's own score, then NVD's primary score, then any other; CVSS 3.x before 4.0 before 2.0; OSV-Scanner's `max_severity` last. No maximum across tools | 3 (Task 3), 13 D57 |
+| A snapshot's OSV databases are never refreshed in place (`--download-offline-databases` replaces a zip that changed upstream); an ecosystem a target needs and the snapshot lacks is downloaded into a staging folder and moved in | 8 |
+| Advisory known answers: Grype, OSV-Scanner and deps.dev all draw on the GitHub Advisory Database and NVD, so their agreement checks our matching and parsing, not the advisories. A hand-checked subset read from GHSA pages before the tools ran is the known answer | 11 |
 
 ---
 
@@ -165,7 +162,8 @@ Every factor is a value from 0 to 1 with a grade: verified, heuristic, inferred 
 
 **Kind `vuln`** (dependency vulnerabilities):
 - **Formula:** `30 severity + 25 exploitability + 20 reachability + 15 exposure + 10 fix_availability`.
-- **Exploitability:** KEV (a hard fact) and EPSS (a probability).
+- **Severity:** the chosen CVSS base score over 10 (D57), graded verified; the publisher's label when no tool gives a score, graded heuristic; the prior when neither exists. All scores stay on the finding with their CVSS version and vector.
+- **Exploitability:** KEV (a hard fact) and EPSS (a probability). Both are keyed by CVE: an advisory with no CVE is unknown (prior, lower confidence), never 0.
 - **Exposure:** dev-only is low; production plus `internet_facing` is high; unknown uses its prior.
 - **Overrides:**
   - A reachable KEV-listed finding gets a Critical floor.
@@ -366,6 +364,7 @@ repo URL/zip/folder (+ optional base ref)
 |---|---|---|
 | OSV-Scanner | `osv-scanner.toml` next to a scanned file (can ignore vulnerabilities and packages) | always `--config <ours>`, which ignores every local `osv-scanner.toml` |
 | OSV-Scanner | `.gitignore` in the repo (files it matches are skipped, so a committed lockfile can be hidden) | always `--no-ignore` (found in phase 0, B-007) |
+| OSV-Scanner | manifests it resolves over the network (deps.dev, registries); Go projects it builds for call analysis | always `--no-resolve --no-call-analysis all` (B-020, B-021, D58) |
 | Syft | `.syft.yaml`, `.syft/config.yaml` in the working directory | empty working directory, empty HOME and XDG, `-c <ours>`, clean env (no `SYFT_*` from outside) |
 | Grype | `.grype.yaml`, `.grype/config.yaml` (can hold `ignore` rules) | same as Syft, `-c <ours>`, no `GRYPE_*` from outside |
 | Gitleaks | `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow` | `--config <ours>`; no-checkout or sparse clone; `--ignore-gitleaks-allow` (Task 2b) |
@@ -655,6 +654,7 @@ results/<NN>-<module>/          one per module, NN in build order (01-tools, 07-
 
 - **IDs:** run `20261126T101500Z-ab12`, evidence `E0001`, vulnerability `V0001`, signal `S0001`, secret `K0001`, plan `P0001`, set `A0001`.
 - **Retention:** a database snapshot is kept while any open run references it, then pruned.
+- **Never refreshed in place:** an OSV ecosystem database a target needs and the snapshot lacks is downloaded into a staging folder and moved in; an existing database file is never replaced.
 
 ## 9. Safety and trust
 
@@ -666,6 +666,7 @@ results/<NN>-<module>/          one per module, NN in build order (01-tools, 07-
 - **The repo cannot configure its judges:** see design rule 9 for the per-tool table; a config-sweep fixture proves it.
 - **Network:**
   - All HTTP goes through `core/http.py`: allow-listed hosts, no cross-host redirects, size caps, timeouts.
+  - Scanners run with their network features off except database downloads: OSV-Scanner `--no-resolve` (D58).
   - The one exception to "no cross-host redirects" is an explicit per-call redirect map (D55), used only by `scripts/setup_tools.py` for GitHub release assets; every downloaded binary is still checked against its SHA-256 in `tools.lock`.
   - Archives come only from the configured registry, checked against its published hashes. The lockfile's `resolved` URL is never fetched.
 - **Secrets:**
@@ -877,6 +878,8 @@ draft = true
 
 Fixtures: `npm-app`, `python-app`, `python-pyproject-app`, `go-app`, `mixed-app`, `maven-app`, `unknown-lang`, `planted-secrets`, `hostile-config`.
 
+**Advisory known answers:** Grype, OSV-Scanner and deps.dev all draw on the GitHub Advisory Database and NVD, so agreement between them proves matching and parsing, not that an advisory is true. `tests/expected/ghsa-checked.toml` holds advisories read from their GHSA pages before the tools ran (severity, CVSS version, score and vector, fix, CVE); `steps/test_s3_risks` checks the findings against it.
+
 **Agent tests:**
 - `agents/test_harness_*`: one test per rule R1 to R14, with a scripted fake model.
 - `agents/test_budget`: a large fixture never exceeds the worst-case call count.
@@ -961,6 +964,8 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D53 | SBOM tooling | Syft only, native JSON plus CycloneDX; plugins refine from lockfiles; deps.dev opt-in and off by default | Several SBOM tools; SPDX as well | One tool to pin, probe and test; CycloneDX meets the SBOM requirement; native JSON carries file locations | Syft's gaps (unpinned entries, shallow manifest-only graphs) stay visible as coverage gaps instead of being filled by a second tool | A required ecosystem has no Syft cataloger, or SPDX is required |
 | D54 | Where files live | Everything inside the workspace: tool binaries, caches (uv included), clones, runs, and `results/<NN>-<module>/` per module (`summary.md` committed, `raw/` ignored) | User-profile caches; results only in `runs/` | The project is self-contained and removable as one folder; each module's result is easy to find and compare | Disk use inside the repo folder | Disk use becomes a problem |
 | D55 | Redirects in `core/http.py` | No cross-host redirects by default; an explicit per-call redirect map (origin host to target host) for GitHub release assets in `scripts/setup_tools.py` only | Never follow; two explicit requests; plain urllib in the setup script | GitHub release downloads always redirect to `release-assets.githubusercontent.com`; one HTTP layer for all code; the pinned SHA-256 is the integrity check | One opt-in path to keep narrow (test proves the default refuses) | GitHub serves assets without a redirect |
+| D57 | CVSS score per finding | Store every score with tool, source, version and vector; choose the publisher's own score, then NVD primary, then others; CVSS 3.x before 4.0 before 2.0; OSV-Scanner `max_severity` last | Highest score any tool gave | The maximum biases upward and mixes CVSS versions (debug GHSA-gxpj-cx7g-858c: GHSA 3.7 in CVSS 3.1, NVD 5.3 in CVSS 3.0); the publisher's score is what its advisory page shows | A run can still mix 3.1 and 4.0 when a publisher gives only 4.0 (urllib3 GHSA-gm62-xv2j-4w53); the report shows every score | A CVSS 4.0 to 3.1 mapping or a single-version policy is needed |
+| D58 | OSV-Scanner network and code execution | `--no-resolve --no-call-analysis all` on every run | Defaults (resolution and Go call analysis on) | Resolution queries deps.dev and registries at scan time, so results depend on the day and the network, not the snapshot (D20), and deps.dev is opt-in (D4); call analysis builds the analysed code on the host | Manifest-only ecosystems lose OSV-Scanner's transitive packages (hostile-config: certifi, idna, urllib3; maven-app: log4j-api) | A plugin or the D4 path supplies transitive data, labelled |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

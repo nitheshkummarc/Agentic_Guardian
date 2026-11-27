@@ -51,3 +51,16 @@ def test_generic_version_key_orders_numeric_parts() -> None:
 def test_generic_name_is_lowercase() -> None:
     """The generic name rule lowercases."""
     assert identity.generic_norm_name("Flask") == "flask"
+
+
+def test_match_key_joins_scanner_and_inventory_purls() -> None:
+    """Qualifiers, case and a leading v differ between tools and still match; subpath counts (B-019)."""
+    assert identity.match_key("pkg:golang/golang.org/x/text@0.3.0") == identity.match_key(
+        "pkg:golang/golang.org/x/text@v0.3.0"
+    )
+    assert identity.match_key("pkg:npm/debug@2.6.8?source=PUBLIC_REGISTRY") == identity.match_key(
+        "pkg:npm/debug@2.6.8"
+    )
+    assert identity.match_key("pkg:pypi/Flask@2.0") == identity.match_key("pkg:pypi/flask@2.0")
+    assert identity.match_key("pkg:npm/debug@2.6.8") != identity.match_key("pkg:npm/debug@2.6.9")
+    assert identity.match_key("pkg:github/a/b@v1#x.yml") != identity.match_key("pkg:github/a/b@v1#y.yml")

@@ -1,5 +1,17 @@
 # Design changelog
 
+## v3.6 (27 Nov 2026)
+
+Owner review of the phase 2a vulnerability scan module.
+
+| Area | Change |
+|---|---|
+| Safety | Design rule 9 and section 9: OSV-Scanner always `--no-resolve --no-call-analysis all` (D58). Found by the s3 probe: resolution used the network despite `--offline-vulnerabilities` (B-020); Go call analysis builds the analysed code (B-021) |
+| Scoring | Every CVSS score stored with tool, source, version and vector; one chosen by a fixed publisher-first rule, no maximum across tools (D57, Task 3) |
+| Scoring | KEV and EPSS are keyed by CVE: an advisory with no CVE has unknown exploitability, never 0 (Task 3) |
+| Caches | OSV databases in a snapshot are never refreshed in place; missing ecosystems come through a staging folder (section 8) |
+| Tests | Advisory known answers: scanner agreement checks matching and parsing only; a hand-checked GHSA subset is the known answer (section 11) |
+
 ## v3.5 (27 Nov 2026)
 
 Owner decisions during phase 0 (tool setup).

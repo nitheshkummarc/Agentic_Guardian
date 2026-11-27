@@ -113,7 +113,7 @@ def test_s2_on_a_fixture_writes_raw_once_and_evidence(tmp_path: Path) -> None:
     store = evidence.Store(run.root / "evidence.jsonl")
     for name in ("syft.json", "sbom.cdx.json"):
         rec = store.get(res.raw[name])
-        assert rec["data"]["sha256"] == s2_inventory.sha256(run.raw_path(name))
+        assert rec["data"]["sha256"] == evidence.sha256(run.raw_path(name))
     with pytest.raises(FileExistsError):
         run.write_raw("syft.json", b"{}")
     assert json.loads((run.root / "run.json").read_text())["steps"] == {"s1": "ok", "s2": "ok"}

@@ -2,7 +2,7 @@
 
 A local, open-source tool that analyses a repository's software supply chain: discover, detect, prioritise, remediate and validate. The core is ecosystem-neutral; each ecosystem is a plugin folder (npm and Python first).
 
-Status: in development. Phases 0 and 1 are done (tool setup, intake, SBOM and dependency graph); phase 2a (vulnerabilities, scoring, report) is next. Design: `docs/DESIGN.md`; plan and status per phase: `docs/PHASES.md`.
+Status: in development. Phases 0 and 1 are done (tool setup, intake, SBOM and dependency graph); phase 2a (vulnerabilities, scoring, report) is in progress: vulnerability scanning works, scoring and the report are next. Design: `docs/DESIGN.md`; plan and status per phase: `docs/PHASES.md`.
 
 ## Setup
 
@@ -27,7 +27,9 @@ Analyse a repository (git URL on an allowed host, a `.zip`, or a folder). The ta
 uv run guardian run <target> --consent-by "<your name>" [--ref <commit>] [--base-ref <commit>] [--config my.toml]
 ```
 
-Each run writes `runs/<id>/` (`run.json`, `steps/sN.json`, `raw/`, `audit.jsonl`). The run currently covers s1 intake (snapshot and routing) and s2 inventory (Syft SBOM: `raw/syft.json`, `raw/sbom.cdx.json`, components and edges in `steps/s2.json`); later steps are added phase by phase.
+Each run writes `runs/<id>/` (`run.json`, `steps/sN.json`, `raw/`, `audit.jsonl`). The run currently covers s1 intake (snapshot and routing), s2 inventory (Syft SBOM: `raw/syft.json`, `raw/sbom.cdx.json`, components and edges in `steps/s2.json`) and s3 vulnerabilities (Grype on the SBOM and OSV-Scanner on the source, both offline on one dated database snapshot: `raw/grype.json`, `raw/osv.json`, `raw/db_versions.json`, merged findings in `steps/s3.json`); later steps are added phase by phase.
+
+Vulnerability databases live in `.cache/db/<date>/` and are shared by all runs. The first run of a day with no snapshot newer than `[scanners] db_max_age_days` downloads the Grype database (about 3.6 GB) and the OSV databases for the ecosystems the target uses; later runs reuse it offline. OSV-Scanner always runs with `--no-resolve` and `--no-call-analysis all`, so it neither resolves dependencies over the network nor builds the analysed code. A snapshot is deleted only when a newer one is created and no run in `runs/` names it.
 
 Check the environment:
 

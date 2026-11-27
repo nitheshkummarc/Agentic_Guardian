@@ -40,6 +40,18 @@ def canonical(purl: str) -> str:
     return base + (hash_ + subpath if hash_ else "")
 
 
+MatchKey = tuple[str, str | None, str, tuple[tuple[int, int | str], ...], str]
+
+
+def match_key(purl: str) -> MatchKey:
+    """Return the scanner-to-component join key: no qualifiers, generic name and version, subpath kept."""
+    p = parse_purl(purl)
+    # OSV-Scanner writes Go versions without the "v" Syft keeps; the version key strips it (B-019).
+    version = generic_version_key(p.version) if p.version else ()
+    namespace = p.namespace.lower() if p.namespace else None
+    return (p.type, namespace, generic_norm_name(p.name), version, purl.partition("#")[2])
+
+
 def generic_norm_name(name: str) -> str:
     """Lowercase a package name (generic default, DESIGN.md section 6)."""
     return name.lower()

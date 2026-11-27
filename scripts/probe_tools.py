@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from guardian.core import binaries, proc, workspace
+from guardian.core import binaries, proc, scanners, workspace
 from tests.fixtures import build
 
 CONFIG = workspace.ROOT / "config" / "tools"
@@ -94,6 +94,7 @@ def stage_db(day: str, facts: dict[str, Any]) -> None:
             "-r",
             "--no-ignore",
             "--offline-vulnerabilities",
+            *scanners.OSV_LOCAL_ONLY,
             "--download-offline-databases",
             "--config",
             str(CONFIG / "osv-scanner.toml"),
@@ -158,7 +159,7 @@ def stage_grype(day: str, facts: dict[str, Any], repos: dict[str, Path]) -> None
 def stage_osv(day: str, facts: dict[str, Any], repos: dict[str, Path]) -> None:
     """Run OSV-Scanner offline on every fixture with our --config, and once on hostile-config without it."""
     facts["osv"] = {}
-    base = ["scan", "source", "-r", "--offline-vulnerabilities", "--format", "json"]
+    base = ["scan", "source", "-r", "--offline-vulnerabilities", *scanners.OSV_LOCAL_ONLY, "--format", "json"]
     ours = [*base, "--no-ignore", "--config", str(CONFIG / "osv-scanner.toml")]
     for name, repo in repos.items():
         res = run("osv-scanner", [*ours, str(repo)], day)
@@ -302,6 +303,7 @@ def probe_target(url: str, ref: str, day: str, out: Path) -> dict[str, Any]:
             "-r",
             "--no-ignore",
             "--offline-vulnerabilities",
+            *scanners.OSV_LOCAL_ONLY,
             "--format",
             "json",
             "--config",

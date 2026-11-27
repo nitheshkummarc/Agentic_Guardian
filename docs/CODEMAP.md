@@ -43,6 +43,12 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Edge` | A dependency edge: src depends on dst, with the tool or plugin that reported it. | done |
 | `Gap` | A manifest (or one entry in it) with no component: a coverage gap, never silently dropped. | done |
 | `S2Result` | steps/s2.json: components, edges, coverage gaps, counts, and the evidence ids of the raw SBOM files. | done |
+| `Severity` | critical, high, medium or low | done |
+| `Score` | One CVSS score as a tool reported it: where it came from, CVSS version, vector and base score. | done |
+| `Vuln` | One advisory on one component: Grype and OSV-Scanner records merged by shared ids (D5). | done |
+| `DbVersions` | raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44). | done |
+| `ScanRun` | One scanner run in s3: exit code, outcome and the evidence id of its raw output. | done |
+| `S3Result` | steps/s3.json: merged vulnerabilities, each scanner run, the database snapshot used, and counts. | done |
 
 ## guardian/core/config.py
 
@@ -64,6 +70,7 @@ Package URLs (purl) and the generic name and version rules plugins can override.
 | `Purl` | A parsed purl: type, namespace (None if absent), name and version (None if absent). | done |
 | `parse_purl(purl) -> Purl` | Parse pkg:type/namespace/name@version; qualifiers and subpath are dropped. | done |
 | `canonical(purl) -> str` | Return the component key: qualifiers sorted, subpath kept (both identify a package, B-016). | done |
+| `MatchKey`, `match_key(purl) -> MatchKey` | Return the scanner-to-component join key: no qualifiers, generic name and version, subpath kept. | done |
 | `generic_norm_name(name) -> str` | Lowercase a package name (generic default, DESIGN.md section 6). | done |
 | `generic_version_key(version) -> tuple[tuple[int, int \| str], ...]` | Order versions by numeric parts, text parts after numbers (heuristic default). | done |
 
@@ -73,6 +80,7 @@ Evidence store: append-only evidence.jsonl, one record per fact, ids E0001, E000
 
 | Name | Purpose | Status |
 |---|---|---|
+| `sha256(path) -> str` | Return the SHA-256 hex of a file, read in 1 MiB chunks. | done |
 | `Store` | Append-only evidence records of one run. | done |
 | `Store.__init__(path) -> None` | Open path, counting the records already in it. | done |
 | `Store.add(kind, ref, data) -> str` | Append one record and return its new E-id. | done |
@@ -177,6 +185,10 @@ Run the pinned scanners with our configs from config/tools/ (design rule 9); out
 | `CONFIG` | `config/tools/` | done |
 | `_exe(tool) -> str` | Return the pinned binary path; raise when setup_tools has not installed it. | done |
 | `syft(src, json_out, cdx_out) -> proc.ProcResult` | Run Syft on src once, writing native JSON and CycloneDX (D53); both outputs must not exist yet. | done |
+| `OSV_LOCAL_ONLY` | `--no-resolve` (B-020) and `--no-call-analysis all` (B-021), on every OSV-Scanner run | done |
+| `grype(sbom, snapshot) -> proc.ProcResult` | Run Grype on a Syft JSON SBOM against the snapshot's database only; JSON on stdout. | done |
+| `grype_db_update(dest) -> proc.ProcResult` | Download the current Grype database into dest (a new snapshot's grype/ folder). | done |
+| `osv(src, db_dir, download) -> proc.ProcResult` | Run OSV-Scanner offline on src with db_dir as its database folder; JSON on stdout. | done |
 
 ## guardian/steps/s2_inventory.py
 
@@ -185,13 +197,58 @@ s2 inventory: Syft SBOM into components and edges, plugins refine through safe()
 | Name | Purpose | Status |
 |---|---|---|
 | `Parsed` | Components (one per purl), edges between them, and the counts behind them. | done |
-| `sha256(path) -> str` | Return the SHA-256 hex of a file. | done |
 | `parse_syft(doc, evidence_id) -> Parsed` | Turn Syft native JSON into components merged by purl and dependent -> dependency edges. | done |
 | `cdx_counts(cdx) -> dict[str, int]` | Count CycloneDX components and the file components among them (filtered by type, never inventoried). | done |
 | `inventory(run, cfg, registry) -> S2Result` | Run s2 on the s1 snapshot and write steps/s2.json; not_run when s1 has no snapshot. | done |
 | `_refine(ctx, registry, components) -> tuple[list[Component], list[PluginError]]` | Let each plugin refine the components of its purl types; a failing hook keeps Syft's components. | done |
 | `_gaps(s1, components) -> list[Gap]` | Record each routed manifest no component was found in. | done |
 | `_finish(run, res) -> S2Result` | Write steps/s2.json and the s2 status in run.json. | done |
+
+## guardian/core/dbcache.py
+
+Shared dated vulnerability-database snapshots .cache/db/<day>/: select, create, hash, prune (D20, D44).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `DAY`, `MISSING_OSV_DB` | Snapshot folder name pattern; OSV-Scanner's stderr for an absent ecosystem database (exit 127) | done |
+| `DbError` | No usable database snapshot: none fresh enough and creating one failed. | done |
+| `_import_json(snap) -> Path \| None` | Return Grype's import.json in snap (under its schema folder), or None. | done |
+| `osv_dir(snap) -> Path` | Return the OSV-Scanner offline database folder of a snapshot. | done |
+| `select(root, today, max_age_days) -> Path \| None` | Return the newest snapshot under root with a Grype database and a day within max_age_days, or None. | done |
+| `current(root, today, max_age_days, runs_dir, update) -> Path` | Return a fresh snapshot; otherwise create today's with update, then prune unreferenced ones. | done |
+| `fill_osv(snap, src) -> list[str]` | Download the OSV databases src needs into a staging folder; move in only ecosystems snap lacks. | done |
+| `add_missing_osv(snap, staging) -> list[str]` | Move ecosystem folders snap lacks from staging into snap; existing ones are never replaced. | done |
+| `versions(snap) -> DbVersions` | Return the snapshot id and hashes: Grype import.json digest and checksums, sha256 of each OSV zip. | done |
+| `verify(recorded, root) -> Path \| None` | Return the recorded snapshot while its recorded hashes match, else None; never another snapshot (s6 reads it). | done |
+| `prune(root, runs_dirs, keep) -> list[str]` | Delete dated snapshots no run under runs_dirs references, except keep; return the deleted days. | done |
+
+## guardian/steps/s3_risks.py
+
+s3 risks: Grype and OSV-Scanner on the dated database snapshot, merged by shared advisory ids (D5).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `GRYPE`, `OSV`, `RAW`, `SEVERITY`, `RANK`, `NO_SOURCE` | Tool names, raw file names, severity label map and order, OSV-Scanner's exit 128 message | done |
+| `Record` | One advisory as one scanner reported it for one package. | done |
+| `_severity(label) -> Severity \| None` | Map a scanner severity label to ours; Unknown and missing give None. | done |
+| `_worst(labels) -> Severity \| None` | Return the highest severity among labels, None when all are unknown. | done |
+| `_cvss_version(vector, kind) -> str \| None` | Return the CVSS version a vector states ("3.1", "4.0"); "2.0" for an unprefixed V2 vector. | done |
+| `_number(text) -> float \| None` | Return text as a float, None when it is not a number (OSV-Scanner writes "" for no score). | done |
+| `choose_cvss(scores) -> Score \| None` | Pick one score (D57): publisher, then NVD primary, then others; CVSS 3.x, then 4.0, then 2.0. | done |
+| `_short(text) -> str \| None` | Return the first line of advisory text, at most 300 characters. | done |
+| `_versions(items) -> list[str]` | Return unique versions in generic version order. | done |
+| `grype_records(doc) -> tuple[list[Record], int]` | Turn Grype JSON matches into records; also return how many matches had no purl. | done |
+| `_rel(path, src) -> str` | Return path relative to src; OSV-Scanner may print it without the drive (B-012). | done |
+| `osv_records(doc, src) -> tuple[list[Record], int]` | Turn OSV-Scanner JSON groups into records, one per group; also return packages without a purl. | done |
+| `_plain(purl) -> str` | Return purl without qualifiers, subpath kept. | done |
+| `_clusters(records) -> list[list[Record]]` | Group records whose id sets overlap, transitively. | done |
+| `_primary(advisory_id) -> tuple[int, str]` | Sort key for the id that names a finding: GHSA first, CVE last. | done |
+| `_vuln(purl, comp, cluster) -> Vuln` | Build one finding from records of the same advisory on the same package. | done |
+| `merge(records, components) -> list[Vuln]` | Join records to components by match key and merge each package's records by shared ids (union). | done |
+| `counts(vulns) -> dict[str, int]` | Count findings, advisories, one-sided findings, scanner-chosen versions and severities. | done |
+| `_keep(run, store, tool, res, ok) -> tuple[ScanRun, dict \| None]` | Write the tool's stdout once to raw/ with an evidence record; return its ScanRun and parsed JSON. | done |
+| `risks(run, cfg, today) -> S3Result` | Run s3 vulnerabilities and write steps/s3.json; not_run without an inventory or a snapshot. | done |
+| `_finish(run, res) -> S3Result` | Write steps/s3.json and the s3 status in run.json. | done |
 
 ## guardian/core/proc.py
 
@@ -290,7 +347,7 @@ Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
-Command line entry point (`guardian`, argparse): `run`, `doctor`. Other commands arrive with their phases.
+Command line entry point (`guardian`, argparse): `run` (s1 to s3 so far), `doctor`. Other commands arrive with their phases.
 
 | Name | Purpose | Status |
 |---|---|---|

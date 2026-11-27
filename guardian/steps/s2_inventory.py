@@ -1,9 +1,7 @@
 """s2 inventory: Syft SBOM into components and edges, plugins refine through safe(), gaps recorded."""
 
-import hashlib
 import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from guardian.core import binaries, evidence, identity, pipeline, plugins, scanners, workspace
@@ -18,11 +16,6 @@ class Parsed:
     components: list[Component]
     edges: list[Edge]
     counts: dict[str, int]
-
-
-def sha256(path: Path) -> str:
-    """Return the SHA-256 hex of a file."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def parse_syft(doc: dict[str, Any], evidence_id: str) -> Parsed:
@@ -91,7 +84,7 @@ def inventory(run: workspace.Run, cfg: dict[str, Any], registry: plugins.Registr
     version = binaries.load_lock()["syft"].version
     raw = {
         p.name: store.add(
-            "tool_output", f"raw/{p.name}", {"tool": "syft", "version": version, "sha256": sha256(p)}
+            "tool_output", f"raw/{p.name}", {"tool": "syft", "version": version, "sha256": evidence.sha256(p)}
         )
         for p in (json_out, cdx_out)
     }

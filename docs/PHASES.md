@@ -8,7 +8,7 @@ How the build is run: one phase per working session. Each phase starts from the 
 |---|---|---|---|
 | 0 | tools.lock and setup, `guardian doctor`, fixtures, tool probe, config sweep | done | `docs/verification/phase-0.md`, results 01 to 04 |
 | 1 | core, s1 intake, s2 inventory, contract tests | done | `docs/verification/phase-1.md`, results 05 to 08 |
-| 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | next | |
+| 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | in progress (vulnerability scan ready) | `docs/verification/phase-2a.md`, result 09 |
 | 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | planned | |
 | 3 | npm plugin | planned | |
 | 4 | agent harness, Triage Analyst, Challenger | planned | |
@@ -152,7 +152,6 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 
 | Item | Where | Closed by |
 |---|---|---|
-| B-009: OSV-Scanner reports a range lower bound as the version | `docs/BUGS.md` | phase 2a s3 |
 | `npm ci` lockfile mismatch on the pinned sandbox image | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
 | Hostile `.npmrc` ignored once moved aside | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
 | Structured JSON output per provider and model | `docs/SAFETY.md` section 17 | phase 4 |

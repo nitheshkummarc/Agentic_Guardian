@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from guardian.core import binaries, config, plugins, proc, sandbox
-from guardian.steps import s1_intake, s2_inventory
+from guardian.steps import s1_intake, s2_inventory, s3_risks
 
 
 def doctor_checks() -> list[sandbox.Check]:
@@ -53,9 +53,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(
         f"  s2 {inv.status}: {len(inv.components)} components, {len(inv.edges)} edges, {len(inv.gaps)} gaps"
     )
-    for note in res.notes + inv.notes:
+    vul = s3_risks.risks(run, cfg)
+    snapshot = vul.db.snapshot if vul.db else None
+    print(
+        f"  s3 {vul.status}: {len(vul.vulns)} vulnerabilities, {vul.counts.get('advisories', 0)} advisories,"
+        f" database snapshot {snapshot}"
+    )
+    for note in res.notes + inv.notes + vul.notes:
         print(f"  note: {note}")
-    return 0 if res.status == inv.status == "ok" else 1
+    return 0 if res.status == inv.status == vul.status == "ok" else 1
 
 
 def main(argv: list[str] | None = None) -> int:

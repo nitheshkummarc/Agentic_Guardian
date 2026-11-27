@@ -1,0 +1,100 @@
+# Hand-checked advisories: values read from each GitHub Advisory Database page on 2026-11-27, before any tool output for them was read.
+# GHSA is upstream of both Grype and OSV-Scanner, so these check our parsing and choice rules against the publisher, not the scanners against each other.
+# debug GHSA-gxpj-cx7g-858c was picked after its tool scores were seen (5.3 vs 3.7); the other seven were not looked at in tool output first.
+checked = "2026-11-27"
+
+[[advisories]]
+fixture = "npm-app"
+purl = "pkg:npm/debug@2.6.8"
+ghsa = "GHSA-gxpj-cx7g-858c"
+cve = "CVE-2017-16137"
+severity = "low"
+cvss_version = "3.1"
+cvss_score = 3.7
+cvss_vector = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L"
+fixed_in = "2.6.9"
+source = "https://github.com/advisories/GHSA-gxpj-cx7g-858c (GitHub Reviewed; affected < 2.6.9, patched 2.6.9)"
+
+[[advisories]]
+fixture = "npm-app"
+purl = "pkg:npm/minimist@1.2.0"
+ghsa = "GHSA-vh95-rmgr-6w4m"
+cve = "CVE-2020-7598"
+severity = "medium"
+cvss_version = "3.1"
+cvss_score = 5.6
+cvss_vector = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L"
+fixed_in = "1.2.3"
+source = "https://github.com/advisories/GHSA-vh95-rmgr-6w4m (GitHub Reviewed, Moderate; affected >= 1.0.0, < 1.2.3, patched 1.2.3)"
+
+[[advisories]]
+fixture = "npm-app"
+purl = "pkg:npm/lodash@4.17.4"
+ghsa = "GHSA-p6mc-m468-83gw"
+cve = "CVE-2020-8203"
+severity = "high"
+cvss_version = "3.1"
+cvss_score = 7.4
+cvss_vector = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:H"
+fixed_in = "4.17.19"
+source = "https://github.com/advisories/GHSA-p6mc-m468-83gw (GitHub Reviewed; npm lodash affected >= 3.7.0, < 4.17.19, patched 4.17.19)"
+
+[[advisories]]
+fixture = "python-app"
+purl = "pkg:pypi/requests@2.19.1"
+ghsa = "GHSA-9hjg-9r4m-mvj7"
+cve = "CVE-2024-47081"
+severity = "medium"
+cvss_version = "3.1"
+cvss_score = 5.3
+cvss_vector = "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N"
+fixed_in = "2.32.4"
+source = "https://github.com/advisories/GHSA-9hjg-9r4m-mvj7 (GitHub Reviewed, Moderate; affected < 2.32.4, patched 2.32.4)"
+
+[[advisories]]
+fixture = "python-app"
+purl = "pkg:pypi/urllib3@1.24.1"
+ghsa = "GHSA-gm62-xv2j-4w53"
+cve = "CVE-2025-66418"
+severity = "high"
+cvss_version = "4.0"
+cvss_score = 8.9
+cvss_vector = "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:H"
+fixed_in = "2.6.0"
+source = "https://github.com/advisories/GHSA-gm62-xv2j-4w53 (GitHub Reviewed; CVSS v4 only, no v3 block; affected >= 1.24, < 2.6.0, patched 2.6.0)"
+
+[[advisories]]
+fixture = "go-app"
+purl = "pkg:golang/golang.org/x/text@v0.3.0"
+ghsa = "GHSA-69ch-w2m2-3vjp"
+cve = "CVE-2022-32149"
+severity = "high"
+cvss_version = "3.1"
+cvss_score = 7.5
+cvss_vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+fixed_in = "0.3.8"
+source = "https://github.com/advisories/GHSA-69ch-w2m2-3vjp (GitHub Reviewed; affected < 0.3.8, patched 0.3.8)"
+
+[[advisories]]
+fixture = "maven-app"
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+ghsa = "GHSA-jfh8-c2jp-5v3q"
+cve = "CVE-2021-44228"
+severity = "critical"
+cvss_version = "3.1"
+cvss_score = 10.0
+cvss_vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H/E:H"
+fixed_in = "2.15.0"
+source = "https://github.com/advisories/GHSA-jfh8-c2jp-5v3q (GitHub Reviewed, Log4Shell; affected >= 2.13.0, < 2.15.0, patched 2.15.0)"
+
+[[advisories]]
+fixture = "maven-app"
+purl = "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+ghsa = "GHSA-7rjr-3q55-vv33"
+cve = "CVE-2021-45046"
+severity = "critical"
+cvss_version = "3.1"
+cvss_score = 9.0
+cvss_vector = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:H"
+fixed_in = "2.16.0"
+source = "https://github.com/advisories/GHSA-7rjr-3q55-vv33 (GitHub Reviewed; affected >= 2.13.0, < 2.16.0, patched 2.16.0)"

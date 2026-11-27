@@ -32,7 +32,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-006 | fixed | 0 | fixtures | The planted-secrets `.env` fixture file was git-ignored and left out of the module commit |
 | B-007 | fixed | 0 | tool probe | OSV-Scanner skips `.gitignore`-matched files, so a repo can hide its own lockfile |
 | B-008 | fixed | 0 | tool probe | `probe_tools.py` with no arguments exited at argument parsing and ran nothing |
-| B-009 | open | 0 | tool probe | OSV-Scanner reports a lower-bound version for an unpinned requirement as if installed |
+| B-009 | fixed | 0 | tool probe | OSV-Scanner reports a lower-bound version for an unpinned requirement as if installed |
 | B-010 | fixed | 0 | tool probe | Advisory test passed with a wrong advisory id because it accepted any CVE alias match |
 | B-011 | fixed | 0 | tool probe | Probe saved a made-up `{}` as OSV-Scanner output when the tool wrote nothing |
 | B-012 | fixed | 0 | tool probe | A local path leaked into `probe.json`: OSV-Scanner prints paths without the drive letter |
@@ -42,6 +42,13 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-016 | fixed | 1 | s2 inventory | Different GitHub Actions in one repo merged into one component: purl subpath dropped |
 | B-017 | fixed | 1 | s2 inventory | Nothing tested that the Syft wrapper refuses to overwrite raw output |
 | B-018 | fixed | 1 | contract tests | A plugin for an ecosystem Syft does not know was never asked for its inventory |
+| B-019 | fixed | 2a | vulnerability scan | OSV-Scanner and Syft write Go versions differently, so a purl join marks real findings as scanner-chosen |
+| B-020 | fixed | 2a | vulnerability scan | OSV-Scanner resolves transitive dependencies over the network despite `--offline-vulnerabilities` |
+| B-021 | fixed | 2a | vulnerability scan | OSV-Scanner runs Go call analysis by default, which would run the Go toolchain on the analysed repo |
+| B-022 | fixed | 2a | vulnerability scan | OSV fixed versions included git commit hashes from GIT ranges |
+| B-023 | fixed | 2a | vulnerability scan | Four s3 tests could not fail: the advisories they used had tools agreeing |
+| B-024 | fixed | 2a | vulnerability scan | The finding's CVSS was the highest score any tool gave: biased upward, CVSS versions mixed |
+| B-025 | fixed | 2a | vulnerability scan | Advisory known answers came from osv.dev, OSV-Scanner's own data, so agreeing with them proved nothing |
 
 ## Entries
 
@@ -145,14 +152,14 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 
 ## B-009: OSV-Scanner reports a lower-bound version for an unpinned requirement as if installed
 
-- Status: open (fix in phase 2a, module vulnerability scan)
+- Status: fixed (2026-11-27)
 - Found: 2026-11-27, phase 0, module tool probe
 - Found by: tool probe, comparing recorded output with `tests/expected/python-app.toml`
 - Symptom: for `flask>=2.0` in `requirements.txt`, OSV-Scanner 2.7.1 reports package `flask` version `2.0` with 3 advisories. Syft 1.57.2 drops the entry; the expected answer is a coverage gap (no exact version).
 - Root cause: wrong assumption that every scanner version is a fact. OSV-Scanner's requirements extractor takes the lower bound of a range as the version. Design rule 3 ("unknown stays unknown") is broken if s3 takes it as is.
-- Fix (planned): s3 marks an OSV-Scanner finding whose component has no exact pin in the manifest or lockfile as "version assumed by the scanner (range lower bound)", keeps it visible, and never scores it as a confirmed installed version. Regression test in phase 2a.
+- Fix: `guardian/steps/s3_risks.py` `merge()` labels a finding `version_source = "scanner"` when no s2 component matches the scanner's package (`identity.match_key()`); it stays visible under the scanner's purl with its manifest location. Without a plugin, s3 cannot read pins itself, so "no inventory component" is the test; s4 must not score it as a confirmed installed version.
 - Why this fix: dropping the finding would hide a possible risk; trusting it would state a guess as fact.
-- Regression test: `tests/contract/test_tool_output.py::test_osv_invents_a_version_for_an_unpinned_requirement` records the behaviour now; the s3 test comes with the fix.
+- Regression test: `tests/contract/test_tool_output.py::test_osv_invents_a_version_for_an_unpinned_requirement` (tool behaviour); `tests/steps/test_s3_risks.py::test_unpinned_requirement_is_version_assumed_by_the_scanner` (fails when every finding is labelled inventory).
 - Prevention: every probe compares tool output with known answers, not just exit codes.
 
 ## B-010: Advisory test passed with a wrong advisory id because it accepted any CVE alias match
@@ -262,3 +269,88 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the hook is where a plugin adds what Syft cannot see; the call is cheap and isolated by `safe()`.
 - Regression test: `test_fake_ecosystem_is_routed_and_inventoried` (fails with the early exit).
 - Prevention: the fake-ecosystem contract test covers an ecosystem with no Syft support.
+
+## B-019: OSV-Scanner and Syft write Go versions differently, so a purl join marks real findings as scanner-chosen
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module vulnerability scan
+- Found by: tool probe (recorded go-app output read before writing the s3 join)
+- Symptom: OSV-Scanner 2.7.1 reports `pkg:golang/golang.org/x/text@0.3.0`; Syft 1.57.2 and Grype 0.122.1 report `...@v0.3.0`. Joining on the purl string without qualifiers (the plan in CLAUDE.md) finds no component for any Go OSV finding, so all would be labelled "version assumed by the scanner" (the B-009 rule) and split from Grype's findings.
+- Root cause: wrong assumption that both scanners spell a purl the same once qualifiers are dropped; OSV-Scanner writes the Go module version without its `v`.
+- Fix: join on `guardian/core/identity.py` `match_key()`: type, lowercased namespace, generic name and version keys (the version key strips a leading `v`), subpath kept.
+- Why this fix: compares parsed identity instead of spelling; stays language-free (no ecosystem names in core).
+- Regression test: `tests/core/test_identity.py::test_match_key_joins_scanner_and_inventory_purls`, `tests/steps/test_s3_risks.py::test_go_version_prefix_still_joins_the_component`.
+- Prevention: every join between two tools is tested on recorded output of each ecosystem fixture, not on one.
+
+## B-020: OSV-Scanner resolves transitive dependencies over the network despite `--offline-vulnerabilities`
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module vulnerability scan
+- Found by: tool probe (s3 merge on recorded output: packages with no inventory component)
+- Symptom: on hostile-config OSV-Scanner reports `certifi@2026.7.22`, `idna@2.7.0`, `urllib3@1.23.0` (not in the repo; certifi is the newest release at scan time); on maven-app it reports `log4j-api@2.14.1`, which Syft does not list. With `--no-resolve` both lists shrink to the repo's own entries (lodash, requests; log4j-core). On python-app resolution is attempted and fails ("resolution impossible").
+- Root cause: `--offline-vulnerabilities` only makes vulnerability matching local. Transitive resolution of manifests (requirements.txt, pom.xml) stays on and queries deps.dev (the `--data-source` default) and registries. The phase 0 probe and the planned s3 flags assumed the scan was local. This breaks D20 (results depend on the day and network, not the snapshot) and D4 (deps.dev opt-in, off by default).
+- Fix: `--no-resolve` on every OSV-Scanner run (`guardian/core/scanners.py` `OSV_LOCAL_ONLY`, also used by `scripts/probe_tools.py`); OSV fixture output re-recorded with it.
+- Why this fix: the design already accepts "offline mode loses some transitive features" (D20); transitive data for manifest-only projects is D4's opt-in path, labelled.
+- Regression test: `tests/core/test_scanners.py::test_osv_runs_local_only_with_our_config`; `tests/steps/test_s3_risks.py::test_inventory_findings_equal_expected_alias_groups` on the re-recorded hostile-config and maven-app output.
+- Prevention: a probe checks every package a scanner reports against the inventory; a package with no source in the repo is a finding.
+
+## B-021: OSV-Scanner runs Go call analysis by default, which would run the Go toolchain on the analysed repo
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module vulnerability scan
+- Found by: tool probe (stderr of the go-app scan: "Skipping call analysis on Go code since Go is not installed.")
+- Symptom: OSV-Scanner 2.7.1 tries Go call analysis on every Go project unless told not to; it was skipped only because Go is not installed on this machine. `--help` says Rust call analysis "will run build scripts" (opt-in).
+- Root cause: call analysis is on by default for Go; on a machine with Go it would load and build the untrusted repo's packages on the host (safety.md: never build analysed code on the host).
+- Fix: `--no-call-analysis all` on every OSV-Scanner run (`OSV_LOCAL_ONLY`). Reachability stays the plugins' import search (D12).
+- Why this fix: host safety does not depend on which toolchains happen to be installed.
+- Regression test: `tests/core/test_scanners.py::test_osv_runs_local_only_with_our_config`.
+- Prevention: probe stderr is read for any step that runs or builds code, not only exit codes.
+
+## B-022: OSV fixed versions included git commit hashes from GIT ranges
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module vulnerability scan
+- Found by: break-to-prove follow-up (listing every advisory where the two scanners disagree on recorded output)
+- Symptom: `osv_records()` gave `fixed_in = ["2.31.0", "74ea7cf7a6a27a4eeb2ae24e162bcc942a6706d5"]` for requests 2.19.1 GHSA-j8r2-6x86-q33q (python-app, hostile-config); urllib3 records carried up to two commit hashes. Merged findings hid it because Grype's fix wins when both report, but an OSV-only finding would show a commit hash as "fixed in".
+- Root cause: `guardian/steps/s3_risks.py` `osv_records()` read `fixed` events from every range; OSV `GIT` ranges hold commit hashes, `SEMVER` and `ECOSYSTEM` ranges hold release versions.
+- Fix: skip ranges of type `GIT`.
+- Why this fix: a fix version is something a plan can upgrade to; a commit is not.
+- Regression test: `tests/steps/test_s3_risks.py::test_osv_records_keep_release_versions_only` (fails without the type check).
+- Prevention: record-level tests compare every parsed field with the raw output of each ecosystem fixture, not one hand-picked advisory.
+
+## B-023: Four s3 tests could not fail: the advisories they used had tools agreeing
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module vulnerability scan
+- Found by: break-to-prove (4 of 45 mutations survived)
+- Symptom: dropping Grype's severity, taking the lowest CVSS, ignoring the Grype fix preference and removing the GHSA naming rank all left `test_severity_cvss_and_fix_come_from_the_tools` and `test_alias_overlap_merges_ids_from_both_scanners` passing.
+- Root cause: the tests used GHSA-35jh-r3h4-6jhm and GHSA-5rcv-m4m3-hfh7, where Grype and OSV-Scanner give the same severity, score and fix, and GHSA already sorts before GO ids; the rule under test never decided the result.
+- Fix: new tests on cases where the rule decides: `test_grype_records_equal_the_raw_match_fields` (every match), `test_merge_takes_highest_score_and_grype_fix_when_tools_differ` (debug GHSA-gxpj-cx7g-858c: 5.3 vs 3.7, one fix vs four), `test_severity_known_to_one_tool_is_kept` (GO-2026-5970), `test_ghsa_names_the_finding_even_when_another_id_sorts_first` (a Bitnami-style id).
+- Why this fix: a merge rule is proven only where the inputs disagree.
+- Regression test: the four tests above; each fails under its mutation.
+- Prevention: pick test cases where the tools disagree, found by listing disagreements in the recorded output first. Second round (B-024's choice rule, 11 mutations): 3 survived, the same class: no 4.0 versus 2.0 case, a CNA test vector that sorted after NVD's so the source rank never decided, and no check of the CVSS version OSV records state. `test_choose_cvss_order` and `test_osv_records_keep_vectors_and_release_versions` were tightened; all 3 fail now.
+
+## B-024: The finding's CVSS was the highest score any tool gave: biased upward, CVSS versions mixed
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module vulnerability scan
+- Found by: owner review (REVIEW_DECISIONS R3-2)
+- Symptom: debug 2.6.8 GHSA-gxpj-cx7g-858c got `cvss = 5.3`, NVD's CVSS 3.0 score; GitHub's advisory page gives 3.7 (CVSS 3.1). A single number with no version or source hid which scale and which scorer it came from.
+- Root cause: `guardian/steps/s3_risks.py` `grype_records()` kept only `max()` of every base score in a match (the advisory record and its NVD related records), and `_vuln()` took `max()` again across tools. The rule was chosen as "conservative" without checking what the sources are.
+- Fix: `Score` {tool, source, version, vector, score} in `guardian/core/models.py`; every score each tool gives is kept on `Vuln.scores`; `choose_cvss()` picks one by D57 (publisher's own record, then NVD primary, then others; CVSS 3.x, 4.0, 2.0; OSV-Scanner `max_severity` last). DESIGN.md Task 3 and D57.
+- Why this fix: the publisher's score is the one its advisory page shows; keeping all scores lets the report show the range instead of hiding it.
+- Regression test: `tests/steps/test_s3_risks.py::test_finding_matches_the_publisher_page` (8 GHSA pages), `test_merge_prefers_the_publisher_score_and_keeps_every_score`, `test_choose_cvss_order`, `test_publisher_vector_is_the_same_in_both_tools`.
+- Prevention: a merge rule across tools names its source order; the known answer comes from the publisher, not from either tool.
+
+## B-025: Advisory known answers came from osv.dev, OSV-Scanner's own data, so agreeing with them proved nothing
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2a, module vulnerability scan
+- Found by: owner review (REVIEW_DECISIONS R3-1, R3-3)
+- Symptom: every `[[vulns]]` entry in `tests/expected/*.toml` cites an OSV API query; OSV-Scanner reads the same records, so `test_both_scanners_report_every_expected_advisory` could not catch a wrong advisory. Grype and deps.dev draw on the same GitHub Advisory Database and NVD (docs.deps.dev: "the security advisories from OSV").
+- Root cause: wrong assumption in phase 0 (fixtures module) that a public advisory API is an independent source; no check of where each source gets its data.
+- Fix: `tests/expected/ghsa-checked.toml`: 8 advisories across npm-app, python-app, go-app and maven-app, read from their GitHub Advisory Database pages before their tool output was read (debug GHSA-gxpj after; noted in the file): severity, CVSS version, score and vector, fix for the installed range, CVE. DESIGN.md section 11 says scanner agreement checks matching and parsing only.
+- Why this fix: GHSA is the publisher upstream of both scanners; a human-read page is the closest independent answer available without an account.
+- Regression test: `tests/steps/test_s3_risks.py::test_finding_matches_the_publisher_page` (failed before B-024's fix on the CVSS field).
+- Prevention: every known-answer `source` names where that source gets its data; a source shared with the tool under test is a parsing check, said so.
+
