@@ -9,7 +9,7 @@ How the build is run: one phase per working session. Each phase starts from the 
 | 0 | tools.lock and setup, `guardian doctor`, fixtures, tool probe, config sweep | done | `docs/verification/phase-0.md`, results 01 to 04 |
 | 1 | core, s1 intake, s2 inventory, contract tests | done | `docs/verification/phase-1.md`, results 05 to 08 |
 | 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | done (2026-11-27) | `docs/verification/phase-2a.md`, results 09, 10, 11 |
-| 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | in progress (leaks committed; signals next) | `docs/verification/phase-2b.md`, result 12 |
+| 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | done (2026-12-06) | `docs/verification/phase-2b.md`, results 12, 13 |
 | 3 | npm plugin | planned | |
 | 4 | agent harness, Triage Analyst, Challenger | planned | |
 | 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | planned (needs Docker) | |
@@ -161,5 +161,6 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 | Entry-level coverage gaps (unpinned and unread manifest entries) | `docs/SAFETY.md` (Syft facts) | plugins, phases 3 and 6 |
 | `shortcut:` intel day folders in `.cache/intel/` are never pruned (about 2 MB a day) | `guardian/core/intel.py` `kev()` | when runs are scheduled |
 | Report paths start at dev-only or orphan packages (no root edge from Syft) | `guardian/core/report.py` `paths()`, B-028 | npm plugin edges, phase 3 |
+| Install-command signal (`npm install` instead of `npm ci` in Dockerfiles and CI; mixed-app Dockerfile line 5) | plugin `build_file_signals` hook, design rule 1 | npm plugin, phase 3 |
 | Plugin `leaks()` hook (npm `.npmrc` tokens, Python index URLs with credentials) | DESIGN.md Task 2b "Other places"; no hook in `core/base.py` yet | npm plugin, phase 3 |
 | Reachability and exposure use their priors for every finding (no import search, no dev flag) | `guardian/steps/s4_prioritise.py` `score_vuln()` (`imported`, `Component.dev`) | npm plugin, phase 3 |

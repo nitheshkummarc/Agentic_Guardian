@@ -1,0 +1,25 @@
+# Repo rules (no plugin): base severity 0..1, attack_pattern or hygiene, ci or container target (Task 3).
+
+[rules.docker-latest-tag]
+title = "base image uses the latest tag or no tag"
+severity = 0.3
+pattern = "hygiene"
+target = "container"
+
+[rules.docker-curl-pipe-shell]
+title = "remote script piped to a shell"
+severity = 0.6
+pattern = "attack_pattern"
+target = "container"
+
+[rules.ci-unpinned-action]
+title = "third-party action not pinned to a commit SHA"
+severity = 0.4
+pattern = "hygiene"
+target = "ci"
+
+[rules.ci-curl-pipe-shell]
+title = "remote script piped to a shell in CI"
+severity = 0.6
+pattern = "attack_pattern"
+target = "ci"

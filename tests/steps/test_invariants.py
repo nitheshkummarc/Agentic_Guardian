@@ -142,7 +142,7 @@ def test_s4_invariants(runs: dict[str, Path], name: str) -> None:
     s3 = S3Result.model_validate_json((root / "steps" / "s3.json").read_text(encoding="utf-8"))
     assert res.status == "ok", res.notes
     assert sorted(p.finding for p in res.priorities) == sorted(
-        [v.id for v in s3.vulns] + [k.id for k in s3.secrets]
+        [v.id for v in s3.vulns] + [k.id for k in s3.secrets] + [g.id for g in s3.signals]
     )
     bands = config.load()["score"]["bands"]
     store = evidence.Store(root / "evidence.jsonl")

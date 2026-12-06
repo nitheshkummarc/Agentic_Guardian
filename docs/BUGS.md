@@ -56,6 +56,8 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-030 | fixed | 2b | leaks | Six leaks tests could not fail on the behaviour they named |
 | B-031 | fixed | 2b | leaks | DESIGN assumed a history cap still covers HEAD and that Gitleaks decoding is off |
 | B-032 | fixed | 2b | leaks | The s4 stage check still expected one priority per vulnerability only |
+| B-033 | fixed | 2b | signals | The digest check for base images could not be told apart from the tag parser |
+| B-034 | fixed | 2b | signals | A made-up credential in a test tripped the repo's own leak scan |
 
 ## Entries
 
@@ -463,4 +465,28 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the invariant's promise is one score per s3 finding; secrets are s3 findings now.
 - Regression test: `test_s4_invariants` on all 9 fixtures (fails with the old comparison on the two fixtures with secrets).
 - Prevention: after changing what a step writes, search the tests for readers of that field before the full run.
+
+## B-033: The digest check for base images could not be told apart from the tag parser
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2b, module signals
+- Found by: break-to-prove (24 of 25 caught)
+- Symptom: removing `"@" in image` from `guardian/rules/docker.py` `_untagged()` left `test_latest_tag_cases` passing.
+- Root cause: `_untagged()` read the tag from the text after the last colon, so `node@sha256:...` looked tagged (`sha256:...`) and `node:latest@sha256:...` looked tagged too (`latest@sha256:...`): the digest check only worked by accident.
+- Fix: the tag is read with the digest stripped (`image.split("@", 1)[0]`), so the explicit digest check is what keeps a digest-pinned `latest` image unflagged; test case `FROM node:latest@sha256:...` added.
+- Why this fix: a digest pins the image whatever the tag says; the code now says so instead of relying on string shape.
+- Regression test: `tests/rules/test_signals.py::test_latest_tag_cases[FROM node:latest@sha256:...]` (fails without the digest check).
+- Prevention: break-to-prove on every rule branch.
+
+## B-034: A made-up credential in a test tripped the repo's own leak scan
+
+- Status: fixed (2026-11-27)
+- Found: 2026-11-27, phase 2b, module signals
+- Found by: full module check (Gitleaks over the files to commit: 1 finding, `curl-auth-header`)
+- Symptom: `tests/rules/test_signals.py` line 99 held `curl -H "Authorization: token SECRETVALUE" ...` to prove a signal never copies the command line; Gitleaks reports it as a leaked credential.
+- Root cause: the test text in `test_signal_details_never_copy_the_command_line` used a credential shape where any marker would do.
+- Fix: the marker sits in the URL (`?key=MARKER123`); the test still proves the line is never copied.
+- Why this fix: committed files must scan clean, so a real leak is never hidden among test noise; no allow-list entry was added.
+- Regression test: the module check's Gitleaks pass over the files to commit (0); the line-copy mutation still fails the test.
+- Prevention: test strings that stand in for secrets use markers, not credential shapes.
 

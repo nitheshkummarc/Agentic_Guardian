@@ -23,6 +23,7 @@ from guardian.core.models import (
     S3Result,
     S4Result,
     Secret,
+    Signal,
     StepStatus,
     Vuln,
 )
@@ -32,6 +33,7 @@ BANDS: tuple[Band, ...] = ("critical", "high", "medium", "low")
 VERSION_FACTORS = ("severity", "exploitability", "fix_availability")
 CAPPED: dict[Grade, Grade] = {"verified": "inferred", "heuristic": "inferred"}
 INTEL_ROOT = workspace.ROOT / ".cache" / "intel"
+RULES = tomllib.loads((workspace.ROOT / "guardian" / "rules" / "rules.toml").read_text(encoding="utf-8"))
 SECRET_SEVERITY = tomllib.loads(
     (workspace.ROOT / "guardian" / "rules" / "secret_severity.toml").read_text(encoding="utf-8")
 )
@@ -226,6 +228,49 @@ def score_secret(k: Secret, *, cfg: Mapping[str, Any]) -> Priority:
     )
 
 
+def score_signal(s: Signal, *, cfg: Mapping[str, Any]) -> Priority:
+    """Score one Dockerfile or CI signal: severity, pattern, reachability, exposure by target (Task 3)."""
+    kind = cfg["score"]["kinds"]["signal"]
+    rule = RULES["rules"][s.rule]
+    where = "CI runner, which holds credentials" if s.target == "ci" else "container image"
+    parts: dict[str, tuple[float, Grade, str, list[str]]] = {
+        "severity": (rule["severity"], "heuristic", f"{s.rule}: rule base value", s.evidence),
+        "exploitability": (
+            kind["exploitability"][s.pattern],
+            "heuristic",
+            "pattern seen in real attacks" if s.pattern == "attack_pattern" else "hygiene",
+            [],
+        ),
+        "reachability": (
+            kind["reachability"]["ci_or_dockerfile"],
+            "verified",
+            f"runs in the {where}",
+            s.evidence,
+        ),
+        "exposure": (kind["exposure"][s.target], "verified", where, s.evidence),
+        "fix_availability": (1.0, "heuristic", "pin, remove or restrict it in the file", []),
+    }
+    factors = [
+        Factor(
+            name=n, weight=w, value=parts[n][0], grade=parts[n][1], basis=parts[n][2], evidence=parts[n][3]
+        )
+        for n, w in kind["weights"].items()
+    ]
+    score = round(sum(f.weight * f.value for f in factors), 1)
+    return Priority(
+        finding=s.id,
+        kind="signal",
+        score=score,
+        raw_score=score,
+        band=band(score, cfg["score"]["bands"]),
+        confidence=sum(f.weight for f in factors if f.grade != "unknown"),
+        confirmed=True,
+        kev=None,
+        overrides=[],
+        factors=factors,
+    )
+
+
 def _keep(run: workspace.Run, store: evidence.Store, name: str, data: bytes, info: dict[str, Any]) -> str:
     """Write raw/intel/<name> once and return its evidence id."""
     path = run.write_raw(f"intel/{name}", data)
@@ -280,7 +325,7 @@ def _basis(p: Priority, name: str) -> str:
 
 
 def counts(priorities: list[Priority]) -> dict[str, int]:
-    """Count findings per band, KEV, EPSS-scored, no CVE, label or no severity, unconfirmed and secrets."""
+    """Count findings per band, KEV, EPSS, no CVE, label or no severity, unconfirmed, secrets and signals."""
     out = {"findings": len(priorities)}
     for b in (*BANDS, "info"):
         out[f"band_{b}"] = sum(p.band == b for p in priorities)
@@ -293,6 +338,7 @@ def counts(priorities: list[Priority]) -> dict[str, int]:
     )
     out["unconfirmed"] = sum(not p.confirmed for p in priorities)
     out["secrets"] = sum(p.kind == "secret" for p in priorities)
+    out["signals"] = sum(p.kind == "signal" for p in priorities)
     return out
 
 
@@ -319,6 +365,7 @@ def prioritise(
         score_vuln(v, comps.get(v.purl), kev=kev, epss=epss, cfg=cfg, evidence_ids=eids) for v in s3.vulns
     ]
     priorities += [score_secret(k, cfg=cfg) for k in s3.secrets]
+    priorities += [score_signal(s, cfg=cfg) for s in s3.signals]
     priorities.sort(key=lambda p: (-p.score, p.finding))
     notes = [
         f"{s.name} unavailable: {s.note}; exploitability uses the prior"

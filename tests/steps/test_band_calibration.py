@@ -28,3 +28,10 @@ def test_head_cloud_key_scores_at_least_high() -> None:
 
     p = s4_prioritise.score_secret(secret(), cfg=CFG)
     assert p.band in ("high", "critical")
+
+
+def test_unpinned_third_party_ci_action_scores_medium() -> None:
+    """A third-party action pinned by tag, not commit SHA, scores Medium (DESIGN.md section 11)."""
+    from tests.steps.test_signals_steps import signal
+
+    assert s4_prioritise.score_signal(signal(), cfg=CFG).band == "medium"

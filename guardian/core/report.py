@@ -22,6 +22,7 @@ from guardian.core.models import (
     S4Result,
     Score,
     SecretFinding,
+    SignalFinding,
     StepLine,
 )
 
@@ -92,7 +93,10 @@ def build(run: workspace.Run) -> Report:
     findings = [Finding(vuln=v, priority=scored.get(v.id), path=route.get(v.purl, [])) for v in vulns]
     leaks = sorted(s3.secrets if s3 else [], key=lambda k: (order.get(k.id, len(order)), k.id))
     secrets = [SecretFinding(secret=k, priority=scored.get(k.id)) for k in leaks]
+    rules = sorted(s3.signals if s3 else [], key=lambda s: (order.get(s.id, len(order)), s.id))
+    signals = [SignalFinding(signal=s, priority=scored.get(s.id)) for s in rules]
     cited = {e for v in vulns for e in v.evidence} | {e for k in leaks for e in k.evidence}
+    cited |= {e for s in rules for e in s.evidence}
     cited |= {e for p in scored.values() for f in p.factors for e in f.evidence}
     cited |= {s.evidence for s in (s4.intel if s4 else []) if s.evidence}
     store = evidence.Store(run.root / "evidence.jsonl")
@@ -109,6 +113,7 @@ def build(run: workspace.Run) -> Report:
         db=s3.db if s3 else None,
         findings=findings,
         secrets=secrets,
+        signals=signals,
         evidence={e: _evidence(store, e) for e in sorted(cited)},
         audit_checked=log.is_file(),
         audit_broken=audit.verify(log) if log.is_file() else None,
@@ -328,6 +333,36 @@ def _secrets_part(r: Report) -> str:
     )
 
 
+def _signal(s: SignalFinding, refs: dict[str, EvidenceRef]) -> str:
+    """Return one signal's section: rule, file and line, what matched, score and evidence."""
+    g, p = s.signal, s.priority
+    return (
+        f'<section class="finding" id="{escape(g.id)}"><h3>{escape(g.id)} {escape(g.title)}</h3>'
+        f"{_score_head(g.id, p)}<dl><dt>Rule</dt>"
+        f"<dd>{escape(g.rule)} ({escape(g.pattern.replace('_', ' '))})</dd>"
+        f"<dt>Where</dt><dd><code>{escape(g.file)}</code> line {g.line}</dd>"
+        f"<dt>Matched</dt><dd><code>{escape(g.detail)}</code></dd></dl>"
+        f"{_factors(p)}<h4>Evidence</h4><ul>{_evidence_items(g.evidence, refs)}</ul></section>"
+    )
+
+
+def _signals_part(r: Report) -> str:
+    """Return the signals table and sections (Dockerfile and CI rules)."""
+    if not r.signals:
+        return "<h2>Signals</h2><p>No Dockerfile or CI signal found.</p>"
+    rows = "".join(
+        f'<tr><td><a href="#{escape(s.signal.id)}">{escape(s.signal.id)}</a></td>'
+        f"<td>{_overview_score(s.signal.id, s.priority)}</td><td>{escape(s.signal.rule)}</td>"
+        f"<td><code>{escape(s.signal.file)}</code></td><td>{s.signal.line}</td></tr>"
+        for s in r.signals
+    )
+    return (
+        '<h2>Signals</h2><div class="scroll"><table><tr><th>Signal</th><th>Band and score</th><th>Rule</th>'
+        f"<th>File</th><th>Line</th></tr>{rows}</table></div>"
+        f"{''.join(_signal(s, r.evidence) for s in r.signals)}"
+    )
+
+
 def render(r: Report) -> str:
     """Return report.html for a Report: plain HTML and inline CSS, no scripts or outside requests."""
     pri = [f.priority for f in r.findings if f.priority is not None]
@@ -401,7 +436,7 @@ def render(r: Report) -> str:
         "<tr><th>Finding</th><th>Band and score</th>"
         f"<th>Package</th><th>Advisory</th><th>KEV</th><th>Fixed in</th></tr>{rows}</table></div>"
         f"{''.join(_finding(f, r.evidence) for f in r.findings)}"
-        f"{_secrets_part(r)}"
+        f"{_secrets_part(r)}{_signals_part(r)}"
         f"<h2>Integrity</h2><p>{audit_line}</p>"
     )
     return (

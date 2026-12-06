@@ -1,6 +1,7 @@
 """s3 risks: Grype and OSV-Scanner on the dated snapshot, merged (D5); Gitleaks and file rules."""
 
 import json
+import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -17,10 +18,11 @@ from guardian.core.models import (
     Score,
     Secret,
     Severity,
+    Signal,
     StepStatus,
     Vuln,
 )
-from guardian.rules import files
+from guardian.rules import ci, docker, files
 
 GRYPE, OSV = "grype", "osv-scanner"
 RAW = {GRYPE: "grype.json", OSV: "osv.json"}
@@ -340,6 +342,9 @@ def risks(run: workspace.Run, cfg: dict[str, Any], today: date | None = None) ->
     leak_status, secrets, leak_scans, leak_notes = leaks(run, cfg, store)
     res.secrets, res.scans, res.notes = secrets, res.scans + leak_scans, res.notes + leak_notes
     res.counts.update(secret_counts(secrets))
+    res.signals, signal_notes = signals(run, store)
+    res.notes += signal_notes
+    res.counts["signals"] = len(res.signals)
     # Leaks switched off by config do not change the status; a leak scan that ran does.
     parts = [res.status, leak_status] if cfg["leaks"]["enabled"] else [res.status]
     res.status = parts[0] if len(set(parts)) == 1 else "inconclusive"
@@ -528,11 +533,10 @@ def _secrets(
             tags=f.get("Tags") or [],
             evidence=[store.add("secret_match", "raw/gitleaks.json", excerpt)],
         )
-    head = gitops.tracked_paths(src) if git else _walk(src)
+    head, texts = _head_files(src)
     hits = files.file_hits(head, gitops.added_paths(src) if history else [])
-    for p in head:
-        if files.wants_content(p):
-            hits += files.content_hits(p, (src / p).read_text(encoding="utf-8", errors="replace"))
+    for p, text in texts.items():
+        hits += files.content_hits(p, text)
     seen = {(s.file, s.line) for s in out.values() if s.at_head}
     for h in hits:
         if (h.file, h.line) in seen:
@@ -559,6 +563,47 @@ def _secrets(
     for i, s in enumerate(secrets, 1):
         s.id = f"K{i:04d}"
     return secrets
+
+
+RULES = tomllib.loads((workspace.ROOT / "guardian" / "rules" / "rules.toml").read_text(encoding="utf-8"))
+
+
+def signals(run: workspace.Run, store: evidence.Store) -> tuple[list[Signal], list[str]]:
+    """Run rules/docker.py and rules/ci.py over the Dockerfiles and workflows at HEAD."""
+    src = run.root / "src"
+    if not src.is_dir():
+        return [], ["signals not checked: no snapshot"]
+    out = []
+    for p, text in _head_files(src)[1].items():
+        for h in docker.hits(p, text) + ci.hits(p, text):
+            rule = RULES["rules"][h.rule]
+            excerpt = {"rule": h.rule, "file": h.file, "line": h.line, "detail": h.detail}
+            out.append(
+                Signal(
+                    id="",
+                    rule=h.rule,
+                    title=rule["title"],
+                    file=h.file,
+                    line=h.line or 0,
+                    detail=h.detail,
+                    target=rule["target"],
+                    pattern=rule["pattern"],
+                    evidence=[store.add("signal_match", f"src/{h.file}", excerpt)],
+                )
+            )
+    out.sort(key=lambda s: (s.file, s.line, s.rule))
+    for i, s in enumerate(out, 1):
+        s.id = f"S{i:04d}"
+    return out, []
+
+
+def _head_files(src: Path) -> tuple[list[str], dict[str, str]]:
+    """Return the files at HEAD and the text of each Dockerfile and workflow the rules read."""
+    paths = gitops.tracked_paths(src) if (src / ".git").exists() else _walk(src)
+    texts = {
+        p: (src / p).read_text(encoding="utf-8", errors="replace") for p in paths if files.wants_content(p)
+    }
+    return paths, texts
 
 
 def _walk(src: Path) -> list[str]:

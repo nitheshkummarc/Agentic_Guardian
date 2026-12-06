@@ -188,6 +188,20 @@ class Secret(Model):
     evidence: list[str]
 
 
+class Signal(Model):
+    """One no-CVE supply-chain finding from a rule: where it is and what matched (never the full line)."""
+
+    id: str
+    rule: str
+    title: str
+    file: str
+    line: int
+    detail: str
+    target: Literal["ci", "container"]
+    pattern: Literal["attack_pattern", "hygiene"]
+    evidence: list[str]
+
+
 class DbVersions(Model):
     """raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44)."""
 
@@ -213,6 +227,7 @@ class S3Result(Model):
     status: StepStatus
     vulns: list[Vuln] = []
     secrets: list[Secret] = []
+    signals: list[Signal] = []
     scans: list[ScanRun] = []
     db: DbVersions | None = None
     counts: dict[str, int] = {}
@@ -240,7 +255,7 @@ class Priority(Model):
     """One finding's score: factors, overrides applied, band and the confidence shown (D59)."""
 
     finding: str
-    kind: Literal["vuln", "secret"]
+    kind: Literal["vuln", "secret", "signal"]
     score: float
     raw_score: float
     band: Band
@@ -300,6 +315,13 @@ class SecretFinding(Model):
     priority: Priority | None
 
 
+class SignalFinding(Model):
+    """One signal in the report: the s3 signal and its s4 priority (None: not scored)."""
+
+    signal: Signal
+    priority: Priority | None
+
+
 class StepLine(Model):
     """One pipeline step's status in the report, with its notes."""
 
@@ -322,6 +344,7 @@ class Report(Model):
     db: DbVersions | None
     findings: list[Finding]
     secrets: list[SecretFinding] = []
+    signals: list[SignalFinding] = []
     evidence: dict[str, EvidenceRef]
     audit_checked: bool
     # First broken line of audit.jsonl; None when intact or not checked.

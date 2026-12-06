@@ -73,3 +73,80 @@ Checked with no finding: the secret value lives only inside `gitleaks_findings()
 ### End-to-end result
 
 `results/12-leaks/summary.md`: goof run `20261127T114740Z-b101`, Gitleaks over 113 commits, 0 secrets (confirmed by a plain Gitleaks run and by hand); the same CLI on a built planted-secrets fixture (run `20261127T114830Z-ca28`): 8 secrets, all planted files and file secrets found, scores equal to hand arithmetic, no planted value in any of the 17 written files.
+
+## Module: signals (2026-11-27)
+
+Contents: `guardian/rules/docker.py`, `guardian/rules/ci.py`, `guardian/rules/rules.toml` (new); `signals()` and `_head_files()` in `guardian/steps/s3_risks.py`; `score_signal()` in `guardian/steps/s4_prioritise.py`; a Signals section in `guardian/core/report.py`; models `Signal`, `SignalFinding`, `S3Result.signals`, `Priority.kind` with `signal`; `files.is_dockerfile()` made public for reuse. Tests: `tests/rules/test_signals.py`, `tests/steps/test_signals_steps.py`, the CI case in `tests/steps/test_band_calibration.py`, signal ids in the s4 stage check.
+
+Values: DESIGN Task 3 fixes the signal formula, the exploitability values (attack pattern 0.6, hygiene 0.3), reachability (CI and Dockerfile 1.0), exposure (CI 1.0, container 0.6) and fix availability (1.0 when pinning, removing or restricting is possible); the per-rule base severities live in `rules/rules.toml` as DESIGN says (judgement values, shown with every score): latest tag 0.3, pipe to shell 0.6, unpinned third-party action 0.4. No owner question was needed.
+
+### Known answers (`tests/expected/mixed-app.toml`, 5 planted signals)
+
+| Planted | Rule | Result |
+|---|---|---|
+| Dockerfile line 1, `FROM node:latest` | `docker-latest-tag` | found |
+| Dockerfile line 2, curl piped to sh | `docker-curl-pipe-shell` | found |
+| Dockerfile line 5, `npm install` | plugin `build_file_signals` (design rule 1) | not produced by `rules/`, tested; deferred to the npm plugin, phase 3 |
+| ci.yml line 8, `example-org/deploy-action@v1` | `ci-unpinned-action` | found; line 7 `actions/checkout@v4` (first party) correctly not |
+| ci.yml line 9, curl piped to bash | `ci-curl-pipe-shell` | found |
+
+Band calibration "an unpinned third-party CI action scores Medium": 61.5, Medium, PASS.
+
+### Tests
+
+`uv run pytest`: 617 passed, 1 skipped (`test_every_package`, phase 3), 438 s, run alone after the last change (2026-12-06; the run started on 2026-11-27 was cut off by the session ending). Tests were written first and failed on the missing `rules.docker`, `rules.ci` and `Signal`.
+
+### Break-to-prove
+
+25 mutations over `rules/docker.py`, `rules/ci.py`, the s3 signals code, `score_signal()` and the report section: 24 of 25 failed their test first; the survivor (the digest check, B-033) now fails too. Final: 25 of 25. The line-copy mutation was re-run after the B-034 test change: fails.
+
+### Static checks
+
+`uv run ruff check guardian tests scripts`: passed. `uv run ruff format --check`: 83 files already formatted. `uv run mypy guardian/`: no issues in 35 source files.
+
+### Full module check (workflow 7b)
+
+| Item | Result |
+|---|---|
+| Outputs vs known answers | mixed-app 4 of 4 `rules/` signals (table above); goof 2 signals, checked by hand against every `uses:` and `FROM` line (result 13) |
+| Dead code, duplicate bodies, dynamic dispatch, docstrings | none; the duplicated HEAD-file listing in `_secrets()` and `signals()` merged into `_head_files()` |
+| Leakage | Gitleaks with our config: 0 over history; over the 224 files to commit first 1 (`curl-auth-header` on a made-up header in `tests/rules/test_signals.py`, B-034), 0 after the fix; text scan: 0 hits |
+| Root cause of every finding | B-033 (`docker._untagged()`), B-034 (`test_signals.py` test text) |
+
+### Review (ponytail-review checklist on the diff)
+
+| Finding | Case | Fix |
+|---|---|---|
+| A signal could copy a token | a `RUN curl -H "Authorization: ..." | sh` line copied into `detail` would store the token | details name only the tools (`curl | sh`) or the action ref; tested |
+| HEAD files read twice | Dockerfiles and workflows listed and read by both the leak rules and the signal rules | `_head_files()` |
+| Digest-pinned `latest` | `FROM node:latest@sha256:...` is pinned | tag read without the digest (B-033) |
+
+### End-to-end result
+
+`results/13-signals/summary.md`: goof run `20261127T115657Z-2004`, 2 signals (`snyk/actions/setup@master` in two workflows), 61.5 each (Medium), 317 findings scored in all.
+
+## Phase 2b audit (ponytail-audit, end of phase, skills.md)
+
+What this repo does: Supply Guardian analyses a repository given on the command line: it inventories packages (Syft), finds known vulnerabilities (Grype, OSV-Scanner), committed secrets (Gitleaks and file rules) and Dockerfile and CI signals, scores each with explained factors, and writes an HTML and JSON report. Load assumed: one person running the CLI on one repo at a time.
+
+Read for this audit: `guardian/cli.py`, `guardian/core/` (all but `sandbox.py`, phase 5), `guardian/steps/s1` to `s4` and `s8`, `guardian/rules/`, the tests of phases 2a and 2b, `config/`. Not read again: the phase 0 setup scripts and fixtures builder (unchanged since their audits).
+
+| Group | Finding | Case | Action |
+|---|---|---|---|
+| Must fix | none | | |
+| Should fix | Duplicated HEAD-file listing and reading | see review above | fixed (`_head_files()`) |
+| Should fix | A made-up credential in a test tripped the leak scan | B-034 | fixed |
+| Nice to have | `.cache/intel/` day folders are never pruned | about 2 MB a day | `shortcut:` comment, listed in `docs/PHASES.md` Deferred |
+| Nice to have | Dockerfiles and workflows are read whole | a 300 MB file named `Dockerfile` (the intake cap) is read into memory once | left: bounded by `[sources] max_mb`; revisit if a cap per file is needed |
+| Nice to have | `report.html` grows with findings | 1.3 MB for 317 findings on goof | left: one self-contained file is the design (frontend.md) |
+
+## Phase 2b done when (DESIGN.md section 12): "planted secrets found, reduced to allow-listed fields, absent from the run folder; band calibration passes"
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| Planted secrets found | the 6 file secrets and 2 planted files of planted-secrets; the 3 hidden secrets of hostile-config | 6 of 6 and 2 of 2 (`test_planted_file_secrets_are_all_found_with_where`, `test_file_rules_add_env_and_key_files_and_skip_lines_gitleaks_found`); 3 of 3 (`test_hostile_configs_hide_no_secret`); the CLI on planted-secrets: 8 secrets (result 12). The commit-message secret is a known Gitleaks gap (SAFETY.md) | PASS |
+| Reduced to allow-listed fields | `raw/gitleaks.json` keys within the allow-list; only a vendor prefix kept | `test_raw_gitleaks_output_holds_only_allow_listed_fields`, `test_gitleaks_findings_keep_only_allow_listed_fields`, `test_unknown_gitleaks_field_is_dropped`; CLI run fields: Commit, Date, Description, EndColumn, EndLine, Entropy, File, Fingerprint, RuleID, StartColumn, StartLine, Tags | PASS |
+| Absent from the run folder | no planted value in any file Guardian writes (`src/` and `base/` are the analysed copies, D60 answers) | `contract/test_secret_never_stored` on planted-secrets and hostile-config after s1 to s8; the CLI run: 0 hits in 17 written files | PASS |
+| Band calibration | HEAD cloud key at least High; reachable KEV Critical; dev-only low-EPSS at most Medium; unpinned third-party CI action Medium | `tests/steps/test_band_calibration.py`: 4 of 4 (Critical 90, Critical, Medium 64.6, Medium 61.5) | PASS |
+
+Phase 2b is done.

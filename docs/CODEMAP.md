@@ -50,6 +50,7 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `DbVersions` | raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44). | done |
 | `ScanRun` | One scanner run in s3: exit code, outcome and the evidence id of its raw output. | done |
 | `Secret` | One committed secret: rule, place, HEAD or history only, vendor prefix; never the value (D8). | done |
+| `Signal` | One no-CVE supply-chain finding from a rule: where it is and what matched (never the full line). | done |
 | `S3Result` | steps/s3.json: merged vulnerabilities, secrets, each scanner run, the database snapshot, counts. | done |
 | `Grade`, `Band`, `Reach` | verified, heuristic, inferred, unknown; critical, high, medium, low, info; reachability levels R0 to R3 (D59) | done |
 | `Factor` | One score factor: weight, value 0..1, grade, what it rests on and the evidence it cites. | done |
@@ -59,6 +60,7 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `EvidenceRef` | One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing. | done |
 | `Finding` | One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path. | done |
 | `SecretFinding` | One secret in the report: the s3 secret and its s4 priority (None: not scored). | done |
+| `SignalFinding` | One signal in the report: the s3 signal and its s4 priority (None: not scored). | done |
 | `StepLine` | One pipeline step's status in the report, with its notes. | done |
 | `Report` | report.json: the facts report.html is rendered from, copied from the run's step files. | done |
 | `S8Result` | steps/s8.json: the report files written and notes. | done |
@@ -275,7 +277,10 @@ s3 risks: Grype and OSV-Scanner on the dated database snapshot, merged by shared
 | `_plan(src, work, history, cap, notes)` | Return the Gitleaks runs: git mode on a scan clone; HEAD dir mode when history is off or capped. | done |
 | `_always(file, secret) -> bool` | Return True: a HEAD tree holds only HEAD content. | done |
 | `_secrets(found, src, git, history, store) -> list[Secret]` | Turn Gitleaks findings and rules/files.py hits into numbered secrets, one per place. | done |
+| `_head_files(src) -> tuple[list[str], dict[str, str]]` | Return the files at HEAD and the text of each Dockerfile and workflow the rules read. | done |
 | `_walk(src) -> list[str]` | Return every file under src (a target with no git), as posix paths. | done |
+| `RULES` | rules/rules.toml, loaded once | done |
+| `signals(run, store) -> tuple[list[Signal], list[str]]` | Run rules/docker.py and rules/ci.py over the Dockerfiles and workflows at HEAD. | done |
 | `secret_counts(secrets) -> dict[str, int]` | Count secrets: all, at HEAD, only in history, in test or docs paths, and by tool. | done |
 | `_finish(run, res) -> S3Result` | Write steps/s3.json and the s3 status in run.json. | done |
 
@@ -301,10 +306,34 @@ Leak rules by file: committed .env and key files; secret-named literals in Docke
 | `_literal(value) -> bool` | Return whether value is a literal (not empty, not a variable or a CI expression). | done |
 | `_docker_hit(path, n, line) -> Hit \| None` | Return a hit for an ARG or ENV line that sets a secret-named variable to a literal. | done |
 | `_workflow_hit(path, n, line) -> Hit \| None` | Return a hit for a workflow key with a secret-like name set to a literal value. | done |
-| `_is_dockerfile(path) -> bool` | Return whether path names a Dockerfile. | done |
+| `is_dockerfile(path) -> bool` | Return whether path names a Dockerfile. | done |
 | `wants_content(path) -> bool` | Return whether content_hits reads this file (a Dockerfile or a workflow). | done |
 | `content_hits(path, text) -> list[Hit]` | Flag secret-named literals in a Dockerfile (ARG, ENV) or a workflow file; no value is kept. | done |
 | `is_test_or_docs(path) -> bool` | Return whether path is in a test, example or docs folder, or is a test or Markdown file. | done |
+
+## guardian/rules/docker.py
+
+Dockerfile signals: base image on latest or no tag, remote script piped to a shell.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `FROM_LINE`, `PIPE_SHELL` | FROM line with optional flags and stage name; curl or wget piped into a shell | done |
+| `_untagged(image, stages) -> bool` | Return whether a FROM image has no tag or latest; skip stages, scratch, digests, variables. | done |
+| `hits(path, text) -> list[Hit]` | Return the Dockerfile signals in text; details name the image or the tools, never the whole line. | done |
+
+## guardian/rules/ci.py
+
+Workflow signals: third-party action not pinned to a commit SHA, remote script piped to a shell.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `USES`, `SHA`, `FIRST_PARTY` | uses: line, a full 40-hex commit SHA, GitHub's own action owners | done |
+| `_unpinned(ref) -> bool` | Return whether a uses: ref is a third-party action not pinned to a full commit SHA. | done |
+| `hits(path, text) -> list[Hit]` | Return the workflow signals in text; details name the action or the tools, never the whole line. | done |
+
+## guardian/rules/rules.toml
+
+Repo rules (no plugin): base severity 0..1, attack_pattern or hygiene, ci or container target (Task 3).
 
 ## guardian/rules/secret_severity.toml
 
@@ -339,7 +368,7 @@ s4 prioritise, kind vuln: weighted factors with grades, priors, overrides and ba
 
 | Name | Purpose | Status |
 |---|---|---|
-| `BANDS`, `VERSION_FACTORS`, `CAPPED`, `INTEL_ROOT`, `CVE`, `SECRET_SEVERITY` | Band order; factors that depend on the installed version and their grade cap; intel cache root; CVE id pattern | done |
+| `BANDS`, `VERSION_FACTORS`, `CAPPED`, `INTEL_ROOT`, `CVE`, `RULES`, `SECRET_SEVERITY` | Band order; factors that depend on the installed version and their grade cap; intel cache root; CVE id pattern | done |
 | `band(score, bands) -> Band` | Return the band score falls in; below low is info. | done |
 | `cves(v) -> list[str]` | Return the finding's well-formed CVE ids (advisory and aliases). | done |
 | `_severity(v, kind)` | Severity: chosen CVSS score (D57), else the label, else the prior. | done |
@@ -347,6 +376,7 @@ s4 prioritise, kind vuln: weighted factors with grades, priors, overrides and ba
 | `_reachability(reach, comp, kev_listed, kind)` | Reachability from the source-search level; R0 only for a direct dependency and never for KEV (D13). | done |
 | `_exposure(c, cfg)` | Exposure from the inventory dev flag and [context] internet_facing; unknown dev keeps the prior. | done |
 | `_fix(v)` | Fix availability: 1.0 when a tool lists a fixed version, else 0.0. | done |
+| `score_signal(s, *, cfg) -> Priority` | Score one Dockerfile or CI signal: severity, pattern, reachability, exposure by target (Task 3). | done |
 | `score_secret(k, *, cfg) -> Priority` | Score one committed secret: severity map, exploitability prior, exposure by place, rotation (D60). | done |
 | `score_vuln(v, comp, *, kev, epss, cfg, reach, evidence_ids) -> Priority` | Score one vuln finding; kev or epss None means that feed is unavailable. | done |
 | `_keep(run, store, name, data, info) -> str` | Write raw/intel/<name> once and return its evidence id. | done |
@@ -379,6 +409,8 @@ Build report.json from a run's step files and render the self-contained report.h
 | `_factors(p) -> str` | Return the score factor table, or nothing when not scored. | done |
 | `_secret(s, refs) -> str` | Return one secret's section: where it is, rule, vendor prefix only, score and evidence. | done |
 | `_secrets_part(r) -> str` | Return the secrets table and sections; values are never shown, only a vendor prefix. | done |
+| `_signal(s, refs) -> str` | Return one signal's section: rule, file and line, what matched, score and evidence. | done |
+| `_signals_part(r) -> str` | Return the signals table and sections (Dockerfile and CI rules). | done |
 | `_finding(f, refs) -> str` | Return one finding's section. | done |
 | `_overview_score(fid, p) -> str` | Return the band and score cell of a findings or secrets table. | done |
 | `render(r) -> str` | Return report.html for a Report: plain HTML and inline CSS, no scripts or outside requests. | done |

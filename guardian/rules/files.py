@@ -93,7 +93,7 @@ def _workflow_hit(path: str, n: int, line: str) -> Hit | None:
     return Hit("workflow-secret", path, n, m.group(1))
 
 
-def _is_dockerfile(path: str) -> bool:
+def is_dockerfile(path: str) -> bool:
     """Return whether path names a Dockerfile."""
     name = PurePosixPath(path).name
     return name == "Dockerfile" or name.startswith("Dockerfile.") or name.lower().endswith(".dockerfile")
@@ -101,14 +101,14 @@ def _is_dockerfile(path: str) -> bool:
 
 def wants_content(path: str) -> bool:
     """Return whether content_hits reads this file (a Dockerfile or a workflow)."""
-    return _is_dockerfile(path) or bool(WORKFLOW.fullmatch(path))
+    return is_dockerfile(path) or bool(WORKFLOW.fullmatch(path))
 
 
 def content_hits(path: str, text: str) -> list[Hit]:
     """Flag secret-named literals in a Dockerfile (ARG, ENV) or a workflow file; no value is kept."""
     if not wants_content(path):
         return []
-    check = _docker_hit if _is_dockerfile(path) else _workflow_hit
+    check = _docker_hit if is_dockerfile(path) else _workflow_hit
     hits = []
     for n, line in enumerate(text.splitlines(), 1):
         if not line.lstrip().startswith("#") and (hit := check(path, n, line)):
