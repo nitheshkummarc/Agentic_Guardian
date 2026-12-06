@@ -78,3 +78,29 @@ Checked with no finding: tool arguments never become a path outside the jail, a 
 ### git
 
 `git status --porcelain` before the commit: the files listed in the module contents above, `README.md`, `docs/` (ADDING_A_PACKAGE_TYPE, BUGS, CHANGELOG, CODEMAP, DESIGN, PHASES, SAFETY, verification/phase-4), `results/15-agent-harness/summary.md`, tests. No path outside the workspace changed.
+
+## Module: triage agents (2026-12-06)
+
+Contents: `tests/agents/eval/cases.toml` (labelled set), `tests/agents/eval/runner.py` (live runner, `not_run` without a key), `tests/agents/eval/test_eval.py`; `orchestrator.task_inputs` made public so eval tasks have the pipeline's shape. The Triage Analyst and Challenger specs and prompts were built and tested with the harness (module above).
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| Cases per agent | 10+ tuning plus a hold-out set | Triage Analyst 12 + 5, Challenger 10 + 4 | PASS |
+| Case types (DESIGN.md section 7) | called, dev-only, transitive unused, version excluded; challenger errors both ways; injection; egress | all present (`test_at_least_ten_cases_per_agent_plus_a_holdout`) | PASS |
+| Advisory facts | equal to `tests/expected/ghsa-checked.toml` | CVE, fix and severity equal for every case | PASS |
+| Hold-out isolation | hold-out challenger cases reuse hold-out repos only | `test_holdout_challenges_build_only_on_holdout_repos` | PASS |
+| Every case runs through the harness | status ok or masked with a labelled answer | 31 of 31 cases | PASS |
+| Egress case | planted keys masked, none stored; the check fires with masking off | masked 2, leaked 0; with `egress` patched out: leaked `AWS_KEY`, `GH_TOKEN_TEST` | PASS |
+| Live runner without a key | `not_run`, exit 2 | `eval not_run: agents not run: GROQ_API_KEY is not set`, exit 2, `results/16-triage-agents/raw/eval-20261206T153100Z.json` | PASS |
+
+Break-to-prove: 9 mutations of the runner and both prompts; first pass 2 survived (B-045), after the fix 9 of 9 caught. Module check: duplicate `answer()` bodies in `test_eval.py` merged into `read_config()`; no other finding; Gitleaks files 0, history 1 (B-038). Suite: 812 passed; ruff, ruff format and mypy clean. Result: `results/16-triage-agents/summary.md`.
+
+## Phase 4 done when (DESIGN.md section 12): "a passing test for each rule R1 to R14; budget test passes; eval counts recorded on the hold-out set"
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| R1 to R14 | one passing test each | table in the agent harness section, all passing | PASS |
+| Budget test | calls never exceed the worst case | `test_calls_never_exceed_the_worst_case`: exactly 4 + 3 + 3 | PASS |
+| Eval counts on the hold-out set | counts with provider, model id and date | not_run: no API key (owner decision 2026-11-27, CLAUDE.md Deviations); 9 hold-out cases ready, 27 runs | not_run |
+
+Phase 4 is done except the live eval, which stays open until the owner adds a key to `.env` and runs `uv run python -m tests.agents.eval.runner --runs 3`.

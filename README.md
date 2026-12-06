@@ -64,3 +64,9 @@ uv run ruff check
 uv run ruff format --check
 uv run mypy guardian/ scripts/
 ```
+
+Agent evaluation (needs the provider key in `.env`; each labelled case in `tests/agents/eval/cases.toml` runs three times and the result is a count per agent, such as "matched the label in 27 of 36 runs"):
+
+```
+uv run python -m tests.agents.eval.runner --runs 3
+```

@@ -852,6 +852,7 @@ Plain-code orchestrator: who runs (R1), the Challenger rule, one rebuttal round,
 
 | Name | Purpose | Status |
 |---|---|---|
+| `task_inputs(p, v, s2, route) -> dict` | The task document for one finding: scanner facts plus the advisory text (data, R5). | done |
 | `worst_case(agents) -> int` | Most agent calls one run can make with these limits: triage, challenges and rebuttals. | done |
 | `select(s4, agents) -> list[Priority]` | Top triage_top_n eligible findings by score, ties by id; secrets and signals never qualify (R1). | done |
 | `challenged(opinions, agents) -> list[Opinion]` | Triaged findings the Challenger rule picks: 'no' first, then score at least the minimum or KEV. | done |
@@ -881,3 +882,31 @@ npm agent tools: find_imports and find_call_sites over the app's own source file
 | `find_imports(ctx, args) -> ToolOut` | List the app files and lines that require or import the package. | done |
 | `find_call_sites(ctx, args) -> ToolOut` | List lines that use a name bound to the package's import (x.f(...), f(...)); at most 50 lines. | done |
 | `agent_tools() -> list[AgentTool]` | Return the npm tools offered to agents next to the generic ones. | done |
+
+## tests/agents/eval/runner.py (test infrastructure)
+
+Agent eval runner: each labelled case runs N times through run_agent; counts, never percentages.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `load(path) -> list[dict]` | Return the cases; a challenger case gets its base case's finding and files merged in. | done |
+| `Outcome` | One run of one case: the answer, whether it matched the label, and the egress check. | done |
+| `_purl_name(purl) -> str` | Return the display name of a purl (namespace/name). | done |
+| `_build(case, root) -> tuple[Ctx, Task, dict]` | Write the case repo and a run with s2 and the finding's evidence; return ctx, task, planted keys. | done |
+| `run_case(case, model, root) -> Outcome` | Run one case once with model; an egress case also checks no planted value left the snapshot. | done |
+| `evaluate(cases, model, root, runs) -> dict` | Run every case runs times; return counts per agent and split, and every outcome. | done |
+| `lines(report) -> list[str]` | Return "matched the label in X of Y runs (model, date)" per agent and split. | done |
+| `main(argv) -> int` | Run the eval on the live model (no replay cache: each run asks again), or record not_run. | done |
+
+## tests/agents/conftest.py (test infrastructure)
+
+Scripted fake model and a small run for agent tests; no live model and no network (agents.md).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Scripted` | Fake model: answer(messages, n) gives the n-th reply; every request is kept. | done |
+| `final(doc)`, `call(name, **args)`, `script(*replies)` | A final JSON answer, one tool request, replies in order. | done |
+| `last_evidence(messages) -> str` | Return the evidence id the last tool result started with. | done |
+| `Bench`, `make_bench(tmp)`, `bench` fixture | A run with app.js in the snapshot and two evidence records (the finding's and another's). | done |
+| `task_doc(user) -> dict` | Unwrap the JSON document between the boundary lines of a user message. | done |
+| `cite_first(messages, n) -> Reply` | Answer citing the first evidence id the task lists (triage 'yes', challenger 'agree'). | done |

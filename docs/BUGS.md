@@ -68,6 +68,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-042 | fixed | 4 | agent harness | Agent audit events named their type under `type`, every other event under `event` |
 | B-043 | fixed | 4 | agent harness | Three agent tests passed with the code they cover broken |
 | B-044 | fixed | 4 | agent harness | The report heading read "AI opinion: AI opinion: affected yes" |
+| B-045 | fixed | 4 | triage agents | Two eval tests passed with challenger cases missing their triage and extra files |
 
 ## Entries
 
@@ -619,3 +620,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the R14 label belongs to the display; s5 keeps the conclusion. Rejected: stripping the prefix in the report.
 - Regression test: `tests/agents/test_report_ai.py::test_report_labels_ai_output_with_evidence_and_counts` asserts the prefix appears once.
 - Prevention: open the rendered output of every module, not only its numbers (workflow 7b).
+
+## B-045: Two eval tests passed with challenger cases missing their triage and extra files
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module triage agents
+- Found by: break-to-prove (9 mutations of the eval runner and prompts, 2 survived)
+- Symptom: dropping the seeded triage from a challenger task, or dropping a case's `extra_files`, left every eval test green.
+- Root cause: `tests/agents/eval/test_eval.py` drove every case with an oracle model that ignores its input, so nothing looked at what `runner._build()` handed the agent.
+- Fix: `test_challenger_cases_get_the_seeded_triage_and_their_extra_files` reads the request C10 sends and the file it writes.
+- Why this fix: a challenger case without the triage under review measures nothing; only the request shows it. Rejected: a stricter oracle (it would test the oracle).
+- Regression test: the test above; both mutations now fail it (9 of 9 caught).
+- Prevention: when a scripted model stands in for a live one, one test must read what the model was sent.

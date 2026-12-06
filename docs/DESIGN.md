@@ -3,7 +3,7 @@
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0, 1, 2a, 2b and 3 done; phase 4 (agents) in progress; progress per phase in `docs/verification/`.
+- **Status:** phases 0 to 4 done (phase 4 live eval waits for an API key); phase 5 (remediation, needs Docker) next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
@@ -649,6 +649,8 @@ The rule tests prove the guardrails hold. The evaluation harness (`tests/agents/
 
 - **Inert fixtures:** malicious fixtures are synthetic and never run; `.invalid` never resolves.
 - **No extrapolation:** the numbers describe these cases only.
+- **The set (v3.11):** `tests/agents/eval/cases.toml`, own synthetic repos on the advisories hand-checked in `tests/expected/ghsa-checked.toml` (lodash, minimist, debug, golang.org/x/text, log4j-core). Triage Analyst: 12 tuning and 5 hold-out cases (called, dev-only, transitive unused, vulnerable function unused, version excluded, injection in a comment, an advisory and a README, egress). Challenger: 10 tuning and 4 hold-out cases (seeded "no" and "yes" triages, right and wrong, one injection). A hold-out challenger case builds only on a hold-out triage repo.
+- **Runner:** `uv run python -m tests.agents.eval.runner --runs 3` uses the live client without the replay cache (each run asks again), checks each answer against its label and each egress case for planted keys in the run folder, and writes `results/16-triage-agents/raw/eval-<time>.json`. Without a key it records `not_run` and exits 2. Tests run it offline with scripted models.
 
 ## 8. Run folder and shared caches
 
@@ -944,7 +946,7 @@ Fixtures: `npm-app`, `python-app`, `python-pyproject-app`, `go-app`, `mixed-app`
 - `agents/test_report_ai`: R14 (each opinion labelled "AI opinion" with cited evidence, dropped claims and the masked count).
 - `contract/test_scores_unchanged_by_agents`: R8 (s4 byte-identical with agents on, off and failing; only s5, the report and the CLI read agent output).
 - `core/test_llm`: each provider's request body and answer, keys from the environment or `.env`, errors that never echo the key or body.
-- `agents/eval/`: labelled cases (at least 10 per agent) plus the hold-out set.
+- `agents/eval/test_eval`: at least 10 tuning cases per agent plus a hold-out set; advisory facts equal the hand-checked pages; every case runs through the harness; the leak check fires when masking is off; prompts carry the required parts; counts, never percentages; no key gives `not_run`.
 
 ## 12. Build order and definition of done
 

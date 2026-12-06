@@ -11,7 +11,7 @@ How the build is run: one phase per working session. Each phase starts from the 
 | 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | done (2026-11-27) | `docs/verification/phase-2a.md`, results 09, 10, 11 |
 | 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | done (2026-12-06) | `docs/verification/phase-2b.md`, results 12, 13 |
 | 3 | npm plugin | done (2026-12-06) | `docs/verification/phase-3.md`, result 14 |
-| 4 | agent harness, Triage Analyst, Challenger | planned | |
+| 4 | agent harness, Triage Analyst, Challenger | done (2026-12-06); live eval not_run until keys | `docs/verification/phase-4.md`, results 15, 16 |
 | 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | planned (needs Docker) | |
 | 6 | Python plugin, Package Inspector, Upgrade Reviewer | planned | |
 | 7 | Gate B, s7, rest of the API, UI | optional, owner decides | |
@@ -154,7 +154,7 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 |---|---|---|
 | `npm ci` lockfile mismatch on the pinned sandbox image | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
 | Hostile `.npmrc` ignored once moved aside | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
-| Live agent evals | CLAUDE.md Deviations (owner decision) | owner adds API keys |
+| Live agent evals | CLAUDE.md Deviations (owner decision) | owner adds API keys, then `uv run python -m tests.agents.eval.runner --runs 3` |
 | `guardian doctor` with a non-default Docker context (clean HOME hides `~/.docker`) | `docs/verification/phase-0.md`, doctor review | phase 5 with Docker |
 | Entry-level coverage gaps (unpinned and unread manifest entries) | `docs/SAFETY.md` (Syft facts) | plugins, phases 3 and 6 |
 | `shortcut:` intel day folders in `.cache/intel/` are never pruned (about 2 MB a day) | `guardian/core/intel.py` `kev()` | when runs are scheduled |

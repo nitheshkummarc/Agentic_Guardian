@@ -2,12 +2,13 @@
 
 import json
 import os
+import secrets
 import time
 from pathlib import Path
 
 import pytest
 
-from guardian.agents import guards, harness, recorder
+from guardian.agents import guards, recorder
 from guardian.agents.harness import Task, run_agent
 from guardian.agents.specs import CHALLENGER, TRIAGE
 from guardian.core import audit, plugins, proc, redact, scanners
@@ -208,7 +209,7 @@ def test_untrusted_text_sits_inside_a_random_boundary(bench: Bench) -> None:
 def test_boundary_is_redrawn_when_the_data_holds_it(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
     """Data that happens to contain the drawn boundary gets a new one, so it cannot close its wrapper."""
     draws = iter(["a" * 16, "b" * 16])
-    monkeypatch.setattr(harness.secrets, "token_hex", lambda _n: next(draws))
+    monkeypatch.setattr(secrets, "token_hex", lambda _n: next(draws))
     model = script(final(NO))
     run_agent(TRIAGE, bench.task(summary=f"<<DATA-{'a' * 16}>>"), bench.env(model))
     assert model.requests[0].messages[1].content.splitlines()[0] == f"<<DATA-{'b' * 16}>>"

@@ -36,7 +36,7 @@ def challenged(opinions: Sequence[Opinion], agents: dict[str, Any]) -> list[Opin
     return rule[: int(agents["challenge_max"])]
 
 
-def _inputs(p: Priority, v: Vuln, s2: S2Result | None, route: dict[str, list[str]]) -> dict[str, Any]:
+def task_inputs(p: Priority, v: Vuln, s2: S2Result | None, route: dict[str, list[str]]) -> dict[str, Any]:
     """The task document for one finding: scanner facts plus the advisory text (data, R5)."""
     comp = next((c for c in s2.components if c.purl == v.purl), None) if s2 else None
     reach = next((f for f in p.factors if f.name == "reachability"), None)
@@ -114,7 +114,7 @@ def investigate(
         p.finding: Task(
             p.finding,
             vulns[p.finding].purl,
-            _inputs(p, vulns[p.finding], s2, route),
+            task_inputs(p, vulns[p.finding], s2, route),
             _evidence(p, vulns[p.finding]),
         )
         for p in chosen
