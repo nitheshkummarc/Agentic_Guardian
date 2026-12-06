@@ -356,10 +356,18 @@ def _ai_part(r: Report) -> str:
     models = ", ".join(sorted({f"{c.provider} {c.model}" for c in calls}))
     masked = sum(c.masked for c in calls)
     dropped = sum(len(c.dropped_claims) for c in calls)
+    fell_back = [c for c in calls if any(a != f"{c.provider} {c.model}" for a in c.answered_by)]
+    other = ", ".join(sorted({a for c in fell_back for a in c.answered_by if a != f"{c.provider} {c.model}"}))
+    fallback = (
+        f' <strong class="warn">{len(fell_back)} agent calls were answered in part by the fallback model '
+        f"({escape(other)}).</strong>"
+        if fell_back
+        else ""
+    )
     return (
         f"<p>AI opinion on {_k('len.s5.opinions', len(r.opinions))} findings from {escape(models)}: "
         f"advice shown beside the facts, never used in a score. {dropped} claims dropped by the evidence "
-        f"check. {masked} values masked before AI analysis.</p>"
+        f"check. {masked} values masked before AI analysis.{fallback}</p>"
     )
 
 

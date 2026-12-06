@@ -470,7 +470,7 @@ def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyP
     )
     monkeypatch.setattr(cli.s4_prioritise, "prioritise", lambda run, cfg, registry: S4Result(status="ok"))
     monkeypatch.setattr(cli.s8_report, "report", lambda r: S8Result(status="ok", files=["report.html"]))
-    monkeypatch.setattr(cli.s5_investigate, "default_model", lambda cfg: (None, "agents not run: no key"))
+    monkeypatch.setattr(cli.s5_investigate, "default_model", lambda cfg, role="", replay=None: (None, "x"))
     monkeypatch.setattr(
         cli.s5_investigate,
         "investigate",

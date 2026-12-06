@@ -1,5 +1,6 @@
 """R14: agent output is shown as "AI opinion" with its evidence, dropped-claim and masked counts."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from guardian.core import config, plugins
@@ -50,3 +51,23 @@ def test_report_without_agents_says_so(tmp_path: Path) -> None:
     s8_report.report(run)
     html = (run.root / "report.html").read_text(encoding="utf-8")
     assert "AI opinion: none. No agent ran in this run" in html and "GROQ_API_KEY is not set" in html
+
+
+def test_report_flags_calls_the_fallback_answered(tmp_path: Path) -> None:
+    """When a fallback model answered, the AI line says how many calls and which model, as a warning."""
+    run = make_run(tmp_path, "npm-app")
+    (run.root / "src").mkdir()
+
+    def answer(messages: list[Message], _n: int) -> Reply:
+        """Answer as if the fallback had served the request."""
+        eid = next(iter(task_doc(messages[1].content)["evidence"]))
+        doc = {"affected": "yes", "claims": [{"text": "x", "evidence": [eid]}]}
+        if "You are the Challenger" in messages[0].content:
+            doc = {"verdict": "agree", "claims": [{"text": "x", "evidence": [eid]}]}
+        return replace(final(doc), answered_by="gemini free-model")
+
+    cfg = {**CFG, "agents": {**CFG["agents"], "triage_top_n": 1}}
+    s5_investigate.investigate(run, cfg, plugins.Registry(), Scripted(answer))
+    s8_report.report(run)
+    html = (run.root / "report.html").read_text(encoding="utf-8")
+    assert "answered in part by the fallback model (gemini free-model)" in html

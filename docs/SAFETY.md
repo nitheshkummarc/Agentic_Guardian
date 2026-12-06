@@ -74,7 +74,7 @@ Checked 2026-11-27 for prompts that contain source code from the analysed repo. 
 | DeepSeek | Yes under the privacy policy ("to train and improve our technology"), with an opt-out right by request | "as long as you have an account"; stored in the People's Republic of China | not distinguished | https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html (last update 10 Feb 2026); the API terms page returned HTTP 403 |
 
 Consequences, before the first live agent call (phase 4):
-- The free tier of the Gemini API must not receive analysed code: it trains on inputs and allows human review. Gemini is usable only with a billed Cloud project.
+- The free tier of the Gemini API trains on inputs and allows human review. Owner decision 2026-12-07 (D70): it is used anyway as the fallback model, accepted with these terms; every call it answered is listed in the run and flagged in the report.
 - Groq (the default provider, D51): turn on Zero Data Retention in Data Controls before live runs, and read the Services Agreement and DPA for the training answer.
 - DeepSeek stays optional and off by default: it trains on inputs unless opted out and stores data in China.
 - These points go to the owner before live runs (CLAUDE.md, owner to-do).

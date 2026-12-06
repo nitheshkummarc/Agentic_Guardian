@@ -4,6 +4,8 @@ import os
 import stat
 from pathlib import Path
 
+import pytest
+
 from guardian.core import workspace
 
 
@@ -28,3 +30,10 @@ def test_remove_tree_deletes_read_only_files(tmp_path: Path) -> None:
 def test_remove_tree_ignores_a_missing_path(tmp_path: Path) -> None:
     """remove_tree() on a path that does not exist does nothing."""
     workspace.remove_tree(tmp_path / "missing")
+
+
+def test_each_pytest_session_gets_its_own_temp_folder(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """pytest temp is a numbered per-session folder under .cache/pytest: no session wipes another (B-052)."""
+    base = tmp_path_factory.getbasetemp().resolve()
+    assert base.is_relative_to((workspace.ROOT / ".cache" / "pytest").resolve())
+    assert base.name.startswith("pytest-") and base.name.removeprefix("pytest-").isdigit()

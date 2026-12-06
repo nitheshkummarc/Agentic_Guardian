@@ -150,7 +150,11 @@ temperature = 0
 parallel = 4
 replay_cache = true
 provider = "groq"                         # groq | gemini | deepseek; key from .env: GROQ_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY
-model = "llama-3.3-70b-versatile"         # pinned; recorded in every agent call
+model = "openai/gpt-oss-120b"             # pinned for every agent without its own; recorded in every agent call
+challenger_provider = "groq"              # the Challenger on another model family (owner, 2026-12-07)
+challenger_model = "qwen/qwen3.8-27b"
+fallback_provider = "gemini"              # answers a request the agent's own model failed (owner: always on; free tier may train on prompts)
+fallback_model = ""                       # empty: no fallback; set from the models the GEMINI_API_KEY lists
 
 [sandbox]
 memory = "2g"

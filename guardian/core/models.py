@@ -363,6 +363,8 @@ class AgentResult(Model):
     refused_tools: list[str] = []
     masked: int = 0
     usage: AgentUsage = AgentUsage()
+    # "provider model" of every model that answered a request of this call, first use first.
+    answered_by: list[str] = []
     # raw/agents/<finding>/<agent>.json, relative to raw/.
     record: str | None = None
     note: str | None = None

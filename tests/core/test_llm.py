@@ -235,3 +235,41 @@ def test_tool_use_failed_is_retried_once(code: str, failures: int, requests: int
             client.chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5)
         assert "echo" not in str(e.value) and FAKE_KEY not in str(e.value)
     assert len(seen) == requests
+
+
+def test_each_role_gets_its_own_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Challenger uses challenger_model; no own model: the default; fallback needs one."""
+    monkeypatch.setenv("GROQ_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
+    agents = {**CFG["agents"], "model": "family-a", "challenger_model": "family-b", "fallback_model": ""}
+    cfg = {**CFG, "agents": agents}
+    assert (llm.client(cfg).model, llm.client(cfg, role="challenger").model) == ("family-a", "family-b")
+    assert (
+        llm.client({**cfg, "agents": {**agents, "challenger_model": ""}}, role="challenger").model
+        == "family-a"
+    )
+    with pytest.raises(llm.LlmError, match="no fallback_model"):
+        llm.client(cfg, role="fallback")
+    fb = llm.client({**cfg, "agents": {**agents, "fallback_model": "gem"}}, role="fallback")
+    assert (fb.provider, fb.model) == ("gemini", "gem")
+
+
+def test_fallback_answers_when_the_primary_fails() -> None:
+    """A failed primary request goes to the fallback; answered_by names the model that really answered."""
+    ok = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+    down = httpx.MockTransport(lambda r: httpx.Response(500, json={}))
+    up = httpx.MockTransport(lambda r: httpx.Response(200, json=ok))
+    gem = {"candidates": [{"content": {"parts": [{"text": "{}"}]}, "finishReason": "STOP"}]}
+    gemini = httpx.MockTransport(lambda r: httpx.Response(200, json=gem))
+    both = llm.Fallback(make("groq", down), make("gemini", gemini))
+    reply = both.chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5)
+    assert reply.answered_by == "gemini pinned-model" and (both.provider, both.model) == (
+        "groq",
+        "pinned-model",
+    )
+    fine = llm.Fallback(make("groq", up), make("gemini", gemini))
+    assert fine.chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5).answered_by == "groq pinned-model"
+    with pytest.raises(llm.LlmError):
+        llm.Fallback(make("groq", down), make("deepseek", down)).chat(
+            CHAT, [], max_tokens=5, temperature=0, timeout_s=5
+        )

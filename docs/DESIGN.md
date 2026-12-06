@@ -1,11 +1,20 @@
-# Supply Guardian: design v3.12
+# Supply Guardian: design v3.13
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 to 4 done (phase 4 hold-out eval run once on two candidate models, cut short by free-tier quotas; the pinned model is retired, owner to choose); phase 5 (remediation, needs Docker) next; progress per phase in `docs/verification/`.
+- **Status:** phases 0 to 4 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset); phase 5 (remediation, needs Docker) next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
+
+## What changed from v3.12
+
+| Change | Section |
+|---|---|
+| Owner (2026-12-07), free tiers only: every agent on Groq `openai/gpt-oss-120b`; the Challenger on another model family, Groq `qwen/qwen3.8-27b` (`challenger_provider`, `challenger_model`), so the two agents do not share one model's blind spots | 7, 10, 13 D51, D69 |
+| Owner (2026-12-07): a fallback model answers any request the agent's own model failed (`fallback_provider` gemini, `fallback_model`), always on once a `GEMINI_API_KEY` and a model id are set. The owner accepts that Gemini's free tier may use prompts for training and human review; every call it answered is listed in the run and flagged in the report | 7, 9, 10, 13 D70 |
+| DeepSeek stays optional and unused: its API needs a prepaid balance | 13 D51 |
+| Each agent call records `answered_by`, the model(s) that really answered | 7 (R12, R13) |
 
 ## What changed from v3.11
 
@@ -882,7 +891,11 @@ temperature = 0
 parallel = 4
 replay_cache = true
 provider = "groq"                         # groq | gemini | deepseek; key from .env: GROQ_API_KEY, GEMINI_API_KEY or DEEPSEEK_API_KEY
-model = "llama-3.3-70b-versatile"         # pinned; recorded in every agent call
+model = "openai/gpt-oss-120b"             # pinned for every agent without its own (D69)
+challenger_provider = "groq"
+challenger_model = "qwen/qwen3.8-27b"     # the Challenger on another model family (D69)
+fallback_provider = "gemini"
+fallback_model = ""                       # empty: no fallback; set from the models the key lists (D70)
 
 [sandbox]
 memory = "2g"
@@ -1049,6 +1062,8 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D67 | Budget semantics | `max_input_tokens` per request (4 characters per token, checked before sending); `max_output_tokens` per request, a cut answer is `budget`; the repair attempt counts as a turn | Provider-reported tokens only; a total across the call | Checked before anything is sent; no provider tokenizer needed | The estimate is rough | A provider tokenizer is added |
 | D68 | Replay cache key | SHA-256 of provider, model, settings and messages with the boundary blanked, in `.cache/replay/` | Key with the boundary; per-run cache | A replay matches the same request under a new random boundary; shared across runs | A changed prompt or input is a miss (correct: it is a new request) | Prompts change often during eval tuning |
 | D65 | Typosquat age rule | A lookalike is flagged only when the registry's `time.created` does not show it predating every popular name it resembles; unknown dates keep the signal | Hyphen-only exception; allow-list; lower severity | A squat cannot predate its target (2017 `crossenv` after `cross-env`; 2012 `npmconf` before 2017 `npm-conf`); one cached query per name | One extra registry query per lookalike and per popular name it resembles | An attacker reuses an old abandoned name (account takeover is the hijacked-update rule's job) |
+| D69 | Agent models (free tiers) | Triage Analyst and Rebuttal on Groq `openai/gpt-oss-120b`; Challenger on Groq `qwen/qwen3.8-27b` | One model for both; DeepSeek or paid Gemini for the Challenger | Two model families, both free, separate daily quotas; gpt-oss-120b answered 10 of 10 triage runs right in the first eval | Free quotas (8,000 tokens a minute, 200,000 a day per model) cap a run at about 27 agent calls a day | A paid tier, or a model with better hold-out counts |
+| D70 | Fallback model | Gemini free tier answers a request the agent's own model failed, always on once a key and model id are set; owner accepts training and human review of prompts; calls it answered are listed and flagged | No fallback; paid Gemini; fallback only for public repos | Runs finish on free quotas | Analysed code may be used by Google for training | The owner moves to a paid tier |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

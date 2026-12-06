@@ -11,10 +11,10 @@ How the build is run: one phase per working session. Each phase starts from the 
 | 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | done (2026-11-27) | `docs/verification/phase-2a.md`, results 09, 10, 11 |
 | 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | done (2026-12-06) | `docs/verification/phase-2b.md`, results 12, 13 |
 | 3 | npm plugin | done (2026-12-06) | `docs/verification/phase-3.md`, result 14 |
-| 4 | agent harness, Triage Analyst, Challenger | done (2026-12-06); live eval not_run until keys | `docs/verification/phase-4.md`, results 15, 16 |
-| 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | planned (needs Docker) | |
+| 4 | agent harness, Triage Analyst, Challenger | done (2026-12-06); hold-out eval run once (quota-limited); re-run on the D69 models | `docs/verification/phase-4.md`, results 15, 16 |
+| 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | planned (Docker later: live s6 not_run) | |
 | 6 | Python plugin, Package Inspector, Upgrade Reviewer | planned | |
-| 7 | Gate B, s7, rest of the API, UI | optional, owner decides | |
+| 7 | run API, product frontend (`frontend/`), Gate B, s7 | planned (owner asked 2026-12-07) | |
 
 Results folders continue in build order: 09 onwards (`results/<NN>-<module>/`).
 
@@ -106,7 +106,7 @@ fixture.
 Phase 4. Modules: agent harness (agents/ harness, guards, claims, recorder, schemas, specs,
 orchestrator, tools, knowledge, prompts; core/llm.py with Groq, Gemini, DeepSeek adapters), then
 triage agents (Triage Analyst, Challenger, at least 10 labelled cases each plus a hold-out set).
-Tests use a scripted fake model only (agents.md). Default provider Groq llama-3.3-70b-versatile.
+Tests use a scripted fake model only (agents.md). Default provider Groq (now D69: gpt-oss-120b, Challenger qwen3.8-27b).
 Owner decision 2026-11-27: live evals skipped for now (CLAUDE.md Deviations); record them
 not_run. Before any live call: owner adds keys to .env, Groq Zero Data Retention on, Gemini only
 with a billed project (SAFETY.md, Model providers).
@@ -114,21 +114,27 @@ Done when: a passing test for each rule R1 to R14; budget test passes; eval coun
 hold-out set (not_run until keys, per the owner's decision).
 ```
 
-### Phase 5: remediation and validation (needs Docker)
+### Phase 5: remediation and validation (Docker later)
 
 ```
 <common start>
 Phase 5. Modules: remediation (plan_fix, core/edits.py), approval API (api/app.py,
 api/routes_approval.py with A1 and A2 only; contract/test_only_http_approves), sandbox
 (core/sandbox.py hardened docker run, s6 for npm).
-Owner decision 2026-11-27: if Docker is missing, build plan_fix, the approval API and
-core/sandbox.py with unit tests (docker command flags, no live runs), mark live s6 checks not_run,
-then stop and ask the owner to install Docker. With Docker: guardian doctor first (check the clean
-HOME still reaches the daemon), pinned images pulled by digest, then the SAFETY.md open items
-(npm ci mismatch, .npmrc moved aside) and steps/test_set_hash, test_lockfile_mismatch,
-test_relock_isolation. Run ponytail-audit at the end of 5.
-Done when: an approved set ends VERIFIED or PARTIAL honestly; a mismatched lockfile ends FAILED;
-contract/test_only_http_approves passes.
+Owner decision 2026-12-07: Docker is installed later. Build plan_fix (one plan per package,
+npm overrides and package.json edits through core/edits.py, manual plans for secrets and anything
+v1 cannot edit), the approval API (FastAPI; add fastapi and uvicorn with uv add, pinned, a DESIGN.md
+section 13 row; A1 by plan_hash, A2 by set_hash, names required, audit events; only
+routes_approval.py records approvals) and core/sandbox.py with unit tests of the exact docker
+command (every hardening flag, no socket mount, image digests from tools.lock), set lockfile built
+in the sandbox when Docker exists. Mark every live s6 check not_run with "Docker not installed",
+record it under Owner to-do, and do not stop: finish the phase without Docker.
+Agents (D69): Groq gpt-oss-120b, Challenger qwen3.8-27b, Gemini free fallback (D70). The Upgrade
+Reviewer is phase 6.
+Run ponytail-audit at the end of 5.
+Done when: plans and both gates work through HTTP with hashes; contract/test_only_http_approves
+passes; s6 verdict rules (VERIFIED, PARTIAL, FAILED) unit-tested; live s6 recorded not_run until
+Docker.
 ```
 
 ### Phase 6: Python plugin and more agents
@@ -137,14 +143,65 @@ contract/test_only_http_approves passes.
 <common start>
 Phase 6. Modules: python plugin (guardian/packages/python/, pinned requirements in v1; PEP 621
 pyproject.toml and Pipfile inventory with manual plans and the v1 reason, filling the Syft gap in
-SAFETY.md; steps/test_python_scope), then more agents (Package Inspector, Upgrade Reviewer).
+SAFETY.md; steps/test_python_scope; vendor_dirs for installed copies), then more agents (Package
+Inspector with npm read_package_file over a fetched archive, Upgrade Reviewer on each plan), each
+with an AgentSpec, a prompt, R1 to R14 coverage and at least 10 labelled cases plus a hold-out
+set in tests/agents/eval/cases.toml.
+Models (D69, D70): every agent on Groq gpt-oss-120b except the Challenger (qwen3.8-27b); one
+model's free daily quota (200,000 tokens) covers about 27 agent calls, so run the hold-out eval
+per agent on separate days or with --split holdout only, and log every run as in
+docs/verification/phase-4-eval-runs.md (expected, answer, grounded or not, cause of each miss).
 Done when: contract tests pass with both plugins; fake-ecosystem test passes; full roster
-evaluated.
+evaluated on the hold-out set (counts with model and date).
 ```
 
-### Phase 7 (optional)
+### Phase 7: product frontend and run API (owner asked, 2026-12-07)
 
-Gate B, s7 draft PR (off by default, never merges), the rest of the API (`routes_runs.py`), UI. Start only when the owner asks.
+```
+<common start>
+Phase 7. Modules: run API (guardian/api/routes_runs.py), frontend (top-level folder frontend/),
+then Gate B and s7 (draft PR, off by default, never merges).
+Owner decisions 2026-12-07: the UI is a real product in its own folder frontend/ (this replaces
+guardian/ui/ in DESIGN.md section 5 and the "no build step" line in .claude/rules/frontend.md:
+update both first, with a DESIGN.md section 13 row). Stack: Vite + React + TypeScript, react-router;
+no UI kit, no CSS framework, no icon font: our own design tokens (colour, type scale, spacing,
+radius, elevation) in plain CSS modules; dependencies minimal, exact versions, package-lock.json
+committed, installed with npm ci; dev server proxies to the FastAPI app; the production build is
+served by FastAPI as static files.
+- Run API (read-only except starting a run and the existing approval routes): POST /runs (target,
+  ref, consent name), GET /runs, GET /runs/{id}, GET /runs/{id}/steps/{step} (the stored
+  steps/sN.json as is), GET /runs/{id}/events (server-sent events: step started, step finished
+  with status and counts, agent call finished), GET /runs/{id}/evidence/{eid}, report files.
+  Runs execute in a background worker; the API never changes a score or a verdict. Tests with
+  FastAPI's TestClient on fixture runs.
+- Pages (each with one primary action): Home (recent runs, start a run), New run (target, ref,
+  consent, what will be fetched and sent before anything is), Run overview (live step timeline
+  s1 to s8 with status, duration and the key counts of each step as it finishes, so the user sees
+  intermediate results without waiting for the report), one page per step showing its result:
+  intake (snapshot, manifests routed, unsupported files), inventory (components, direct and dev,
+  dependency graph with a text alternative, coverage gaps), risks (vulnerabilities, secrets as
+  prefix only, signals, scanner and database snapshot), prioritise (score, band, every factor with
+  its grade and basis, confidence), investigate (AI opinions labelled "AI opinion", claims with
+  evidence links, dropped and masked counts, disputes with both views, which model answered,
+  fallback flagged), plans and gates A1, A2, B (hashes, names, disabled until the precondition
+  holds), sandbox (VERIFIED, PARTIAL, FAILED from the stored verdict, or not_run with the reason),
+  report (open and download). Finding detail with dependency path, evidence and raw-output links.
+  Settings (providers, which keys are present, never the values; quotas used today).
+- Design quality (owner): it must look and feel like a crafted product, not a generated template.
+  Use the impeccable skill for a PRODUCT.md and a frontend/DESIGN.md first (keep them in
+  frontend/, never docs/DESIGN.md), and emil-design-eng for motion (step progress, state changes,
+  button feedback; respect prefers-reduced-motion). Clear information hierarchy, dense but calm
+  tables, real empty, loading, partial and error states for every view, keyboard navigation,
+  visible focus, 44px targets, works at 360px, light and dark. Owner's standing rules from
+  frontend.md: no purple, violet or indigo; no pill-shaped text buttons; no AI-sounding copy or
+  "made with AI" tags; no em dashes; severity as text plus colour; every number from a stored run.
+- Verify in a real browser (run skill or Playwright through uv if the owner approves the
+  dependency): every page on goof run results and on a run in progress, at 360px and desktop,
+  light and dark, keyboard only; screenshots into results/<NN>-frontend/.
+Done when: a user can start a run from the browser, watch each step's results appear, read every
+finding with its evidence and AI opinion, and pass A1 and A2 through the UI; API tests and
+frontend type checks and tests pass; screenshots recorded.
+```
 
 ## Deferred
 

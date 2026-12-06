@@ -1,5 +1,15 @@
 # Design changelog
 
+## v3.13 (7 Dec 2026)
+
+Owner decisions on models, free tiers only.
+
+| Area | Change |
+|---|---|
+| Models | Triage on Groq `openai/gpt-oss-120b`, Challenger on Groq `qwen/qwen3.8-27b` (D69); B-047 closed |
+| Models | Gemini free tier as an always-on fallback, owner accepts its data terms; calls it answered are flagged (D70) |
+| Models | DeepSeek unused: prepaid only |
+
 ## v3.12 (6 Dec 2026)
 
 First live agent calls (Groq free tier) and the hold-out eval on two candidate models.

@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -483,3 +484,25 @@ def test_the_final_answer_text_is_recorded(bench: Bench) -> None:
     record = json.loads((bench.ctx.run.root / "raw" / "agents" / "V0001" / "triage_analyst.json").read_text())
     said = [m["content"] for m in record["messages"] if m["role"] == "assistant"]
     assert said == ["not json", json.dumps(NO)]
+
+
+def test_each_agent_uses_its_own_model_and_records_who_answered(bench: Bench) -> None:
+    """env.models gives the Challenger its own model; answered_by lists who answered."""
+    triage, challenger = script(final(NO)), script(final({"verdict": "agree", "claims": []}))
+    challenger.provider, challenger.model = "scripted", "family-b"
+
+    def tagged(model: Scripted, who: str) -> Scripted:
+        """Mark each reply with the model that produced it."""
+        inner = model.answer
+        model.answer = lambda m, n: replace(inner(m, n), answered_by=who)
+        return model
+
+    env = bench.env(tagged(triage, "scripted scripted-1"))
+    env.models = {"challenger": tagged(challenger, "fallback other")}
+    first = run_agent(TRIAGE, bench.task(), env)
+    second = run_agent(CHALLENGER, bench.task(triage={"affected": "no"}), env)
+    assert (first.model, first.answered_by) == ("scripted-1", ["scripted scripted-1"])
+    assert (second.model, second.answered_by) == ("family-b", ["fallback other"])
+    assert len(triage.requests) == len(challenger.requests) == 1
+    last = json.loads((bench.ctx.run.root / "audit.jsonl").read_text().splitlines()[-1])["event"]
+    assert last["answered_by"] == ["fallback other"]

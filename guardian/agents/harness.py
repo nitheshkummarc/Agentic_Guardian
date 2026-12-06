@@ -11,7 +11,7 @@ from guardian.agents import claims, guards, knowledge, recorder, schemas, tools
 from guardian.agents.specs import GENERIC_TOOLS, AgentSpec
 from guardian.core.base import AgentTool, ToolRefused
 from guardian.core.context import Ctx
-from guardian.core.llm import LlmError, Message, Model, ToolSpec
+from guardian.core.llm import LlmError, Message, Model, Reply, ToolSpec
 from guardian.core.models import AgentResult, AgentUsage
 from guardian.core.plugins import Registry
 
@@ -29,6 +29,8 @@ class Env:
     agents: Mapping[str, Any]
     deadline: float
     why_not: str = ""
+    # Per-agent models by spec name (the Challenger on another family); others use model.
+    models: Mapping[str, Model] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -51,25 +53,27 @@ class _Call:
     allowed: set[str] = field(default_factory=set)
     refused: list[str] = field(default_factory=list)
     called: list[str] = field(default_factory=list)
+    answered: list[str] = field(default_factory=list)
     masked: int = 0
 
 
 def run_agent(spec: AgentSpec, task: Task, env: Env) -> AgentResult:
     """Run one agent on one task; any failure stays in this result (R11) and is recorded and audited."""
+    model = env.models.get(spec.name, env.model) if env.model is not None else None
     res = AgentResult(
         agent=spec.name,
         finding=task.finding,
         status="not_run",
-        provider=getattr(env.model, "provider", None),
-        model=getattr(env.model, "model", None),
+        provider=getattr(model, "provider", None),
+        model=getattr(model, "model", None),
     )
-    if env.model is None:
+    if model is None:
         res.note = env.why_not or "no model configured"
         return res
     call = _Call(allowed=set(task.evidence))
     budget = guards.Budget.from_config(env.agents, env.deadline)
     try:
-        _run(spec, task, env, env.model, call, budget, res)
+        _run(spec, task, env, model, call, budget, res)
     except guards.BudgetHit as e:
         res.status, res.data, res.note = "budget", None, str(e)
     except guards.Blocked as e:
@@ -78,7 +82,7 @@ def run_agent(spec: AgentSpec, task: Task, env: Env) -> AgentResult:
         res.status, res.data, res.note = "failed", None, str(e)
     except Exception as e:  # noqa: BLE001 - R11: one agent's failure never stops the stage
         res.status, res.data, res.note = "failed", None, f"{type(e).__name__}: {e}"
-    res.masked, res.refused_tools = call.masked, call.refused
+    res.masked, res.refused_tools, res.answered_by = call.masked, call.refused, call.answered
     res.usage = AgentUsage(
         turns=budget.turns,
         tool_calls=budget.tool_calls,
@@ -110,6 +114,7 @@ def run_agent(spec: AgentSpec, task: Task, env: Env) -> AgentResult:
             "dropped_claims": len(res.dropped_claims),
             "masked": res.masked,
             "refused_tools": len(res.refused_tools),
+            "answered_by": res.answered_by,
         },
     )
     return res
@@ -156,6 +161,7 @@ def _run(
             timeout_s=budget.turn(call.messages),
         )
         budget.used(reply)
+        _answered(call, reply)
         if not reply.tool_calls:
             text = reply.text or ""
             call.messages.append(Message("assistant", text))
@@ -183,6 +189,7 @@ def _run(
                 timeout_s=budget.turn(call.messages),
             )
             budget.used(reply)
+            _answered(call, reply)
         except guards.BudgetHit as e:
             res.status, res.note = "invalid", f"{reason}; no turn left to repair ({e})"
             return
@@ -243,3 +250,9 @@ def _describe(env: Env, eid: str) -> str:
     except KeyError:
         return "missing"
     return f"{rec['kind']} {rec['ref']}"
+
+
+def _answered(call: _Call, reply: Reply) -> None:
+    """Note which model answered, once per model, in order of first use."""
+    if reply.answered_by and reply.answered_by not in call.answered:
+        call.answered.append(reply.answered_by)

@@ -18,10 +18,11 @@ from typing import Any
 from guardian.agents import orchestrator
 from guardian.agents.harness import Env, Task, run_agent
 from guardian.agents.specs import CHALLENGER, TRIAGE, AgentSpec
-from guardian.core import config, evidence, identity, llm, plugins, workspace
+from guardian.core import config, evidence, identity, plugins, workspace
 from guardian.core.context import Ctx
 from guardian.core.llm import Model
 from guardian.core.models import Component, Edge, Priority, S2Result, Vuln
+from guardian.steps import s5_investigate
 from tests.fixtures import build
 
 CASES = Path(__file__).with_name("cases.toml")
@@ -55,6 +56,7 @@ class Outcome:
     matched: bool
     masked: int = 0
     leaked: list[str] = field(default_factory=list)
+    answered_by: list[str] = field(default_factory=list)
 
 
 def _purl_name(purl: str) -> str:
@@ -147,14 +149,26 @@ def run_case(case: dict[str, Any], model: Model, root: Path, budget_s: float | N
         if p.is_file() and p.relative_to(ctx.run.root).parts[0] != "src"
     )
     leaked = [n for n, v in planted.items() if v in written]
-    return Outcome(case["id"], res.status, answer, answer == case["expect"], res.masked, leaked)
+    return Outcome(
+        case["id"], res.status, answer, answer == case["expect"], res.masked, leaked, res.answered_by
+    )
 
 
 def evaluate(
-    cases: list[dict[str, Any]], model: Model, root: Path, runs: int = 3, budget_s: float | None = None
+    cases: list[dict[str, Any]],
+    model: Model,
+    root: Path,
+    runs: int = 3,
+    budget_s: float | None = None,
+    models: dict[str, Model] | None = None,
 ) -> dict[str, Any]:
-    """Run every case runs times; return counts per agent and split, and every outcome."""
-    outcomes = [run_case(c, model, root / f"{c['id']}-{n}", budget_s) for c in cases for n in range(runs)]
+    """Run every case runs times (models: per-agent overrides); return counts per agent, split; outcomes."""
+    per = models or {}
+    outcomes = [
+        run_case(c, per.get(c["agent"], model), root / f"{c['id']}-{n}", budget_s)
+        for c in cases
+        for n in range(runs)
+    ]
     split = {c["id"]: (c["agent"], c["split"]) for c in cases}
     counts: Counter[str] = Counter()
     for o in outcomes:
@@ -164,6 +178,7 @@ def evaluate(
     return {
         "provider": getattr(model, "provider", None),
         "model": getattr(model, "model", None),
+        "agent_models": {a: f"{m.provider} {m.model}" for a, m in per.items()},
         "date": datetime.now(UTC).date().isoformat(),
         "runs_per_case": runs,
         "counts": dict(sorted(counts.items())),
@@ -177,12 +192,12 @@ def lines(report: dict[str, Any]) -> list[str]:
     c = report["counts"]
     out = []
     for agent in ANSWER:
+        name = report.get("agent_models", {}).get(agent) or f"{report['provider']} {report['model']}"
         for part in ("tune", "holdout"):
             if f"{agent}.{part}.runs" in c:
                 out.append(
                     f"{agent} {part}: matched the label in {c[f'{agent}.{part}.matched']} of "
-                    f"{c[f'{agent}.{part}.runs']} runs "
-                    f"({report['provider']} {report['model']}, {report['date']})"
+                    f"{c[f'{agent}.{part}.runs']} runs ({name}, {report['date']})"
                 )
     return out
 
@@ -194,23 +209,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--split", choices=("tune", "holdout", "all"), default="all")
-    ap.add_argument("--model", help="model id of [agents] provider to evaluate instead of the pinned one")
+    ap.add_argument("--model", help="model id for the Triage Analyst instead of the pinned one")
+    ap.add_argument("--challenger-model", help="model id for the Challenger instead of the pinned one")
     args = ap.parse_args(argv)
     cfg = config.load()
     if args.model:
         cfg["agents"]["model"] = args.model
+    if args.challenger_model:
+        cfg["agents"]["challenger_model"] = args.challenger_model
     RESULTS.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    try:
-        model: Model = llm.client(cfg)
-    except llm.LlmError as e:
-        why = f"agents not run: {e}"
+    model, why = s5_investigate.default_model(cfg, replay=False)
+    if model is None:
         record = {"status": "not_run", "reason": why, "provider": cfg["agents"]["provider"], "date": stamp}
         (RESULTS / f"eval-{stamp}.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         print(f"eval not_run: {why}")
         return 2
     cases = [c for c in load() if args.split in ("all", c["split"])]
-    report = evaluate(cases, model, workspace.cache_dir("eval", stamp), args.runs, EVAL_BUDGET_S)
+    models = s5_investigate.role_models(cfg, replay=False)
+    report = evaluate(cases, model, workspace.cache_dir("eval", stamp), args.runs, EVAL_BUDGET_S, models)
     (RESULTS / f"eval-{stamp}.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     print("\n".join(lines(report)) + f"\nleaked values: {report['leaks']}")
     return 0

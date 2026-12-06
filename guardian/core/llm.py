@@ -4,7 +4,7 @@ import json
 import os
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -68,6 +68,8 @@ class Reply:
     tokens_in: int | None = None
     tokens_out: int | None = None
     truncated: bool = False
+    # "provider model" that produced this answer (the fallback's when it answered).
+    answered_by: str | None = None
 
 
 class Model(Protocol):
@@ -174,20 +176,57 @@ class Client:
                 waited += wait
                 time.sleep(wait)
         try:
-            return openai_reply(doc) if p.wire == "openai" else gemini_reply(doc)
+            reply = openai_reply(doc) if p.wire == "openai" else gemini_reply(doc)
+            return replace(reply, answered_by=f"{self.provider} {self.model}")
         except (KeyError, IndexError, TypeError, ValueError) as e:
             raise LlmError(f"malformed answer from {self.provider}: {type(e).__name__}") from e
 
 
-def client(cfg: Mapping[str, Any], transport: httpx.BaseTransport | None = None) -> Client:
-    """Build the client [agents] provider and model name; NoKey when its key is not set."""
-    name = str(cfg["agents"]["provider"])
+def client(cfg: Mapping[str, Any], transport: httpx.BaseTransport | None = None, role: str = "") -> Client:
+    """Build the [agents] <role>_provider, <role>_model client (default: provider, model); NoKey: no key."""
+    agents = cfg["agents"]
+    name = str(agents.get(f"{role}_provider") or agents["provider"]) if role else str(agents["provider"])
+    model = str(agents.get(f"{role}_model") or "") if role else str(agents["model"])
+    if role and not model:
+        if role == "fallback":
+            raise LlmError("no fallback_model set")
+        model = str(agents["model"])
     if name not in PROVIDERS:
         raise LlmError(f"unknown provider {name!r}; one of {', '.join(PROVIDERS)}")
     key = read_key(PROVIDERS[name].key_var)
     if key is None:
         raise NoKey(f"{PROVIDERS[name].key_var} is not set")
-    return Client(name, str(cfg["agents"]["model"]), key, cfg["http"], transport)
+    return Client(name, model, key, cfg["http"], transport)
+
+
+class Fallback:
+    """Sends each request to the agent's own model and, if that fails, to the fallback (owner, 2026-12-07)."""
+
+    def __init__(self, primary: Model, fallback: Model) -> None:
+        """Wrap primary; its provider and model stay the ones recorded as configured."""
+        self.primary = primary
+        self.fallback = fallback
+        self.provider = primary.provider
+        self.model = primary.model
+
+    def chat(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        *,
+        max_tokens: int,
+        temperature: float,
+        timeout_s: float,
+    ) -> Reply:
+        """Return the primary's answer, or the fallback's when the primary raised LlmError."""
+        try:
+            return self.primary.chat(
+                messages, tools, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
+            )
+        except LlmError:
+            return self.fallback.chat(
+                messages, tools, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
+            )
 
 
 def _args(raw: Any) -> dict[str, Any]:

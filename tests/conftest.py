@@ -1,5 +1,6 @@
 """Test-wide guards: no network (httpx or scanner database downloads); scans use the pinned snapshot."""
 
+import os
 from collections.abc import Iterator, Sequence
 from datetime import date
 from pathlib import Path
@@ -10,6 +11,8 @@ import pytest
 
 from guardian.core import dbcache, proc, workspace
 
+# Own .cache/pytest/pytest-of-<user>/pytest-N per session: a fixed --basetemp is wiped at each start (B-052).
+os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(workspace.cache_dir("pytest")))
 # Known answers in tests/expected/ were checked on this snapshot; a newer one may differ.
 TEST_SNAPSHOT = "2026-11-27"
 DOWNLOADS = (("db", "update"), ("--download-offline-databases",))

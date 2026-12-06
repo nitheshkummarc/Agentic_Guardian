@@ -28,7 +28,7 @@ module-name = "guardian"
 testpaths = ["tests"]
 # Fixture repos contain their own tests/ folders; they are data, never collected.
 norecursedirs = ["repos", ".*", "__pycache__"]
-addopts = "-q --basetemp=.cache/pytest"
+addopts = "-q"
 
 [tool.ruff]
 line-length = 110

@@ -60,7 +60,7 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `S4Result` | steps/s4.json: one priority per finding (highest first), the intel used, counts and notes. | done |
 | `AgentStatus` | ok, not_run, masked, blocked, invalid, budget, failed (DESIGN.md section 7). | done |
 | `AgentUsage` | Model requests, tool calls and reported tokens of one agent call. | done |
-| `AgentResult` | One agent call (DESIGN.md section 7): status, checked output or None, dropped claims, masked count. | done |
+| `AgentResult` | One agent call (DESIGN.md section 7): status, checked output or None, dropped claims, masked count, `answered_by`. | done |
 | `Opinion` | The AI opinion on one finding: triage, optional challenge and rebuttal, code-decided outcome. | done |
 | `Opinion.calls() -> list[AgentResult]` | Return the agent calls in order: triage, challenge, rebuttal. | done |
 | `S5Result` | steps/s5.json: agent opinions (advice only, R8), the pinned provider and model, call counts. | done |
@@ -746,14 +746,15 @@ Model client: one chat interface, Groq, Gemini and DeepSeek adapters; keys from 
 |---|---|---|
 | `LlmError` | A model request failed, was refused by the HTTP policy, or came back malformed. | done |
 | `NoKey` | The provider's API key is not set: agents are not_run (R11). | done |
-| `ToolCall`, `Message`, `ToolSpec`, `Reply` | Provider-neutral tool request, chat message, offered tool and answer (truncated when the output cap cut it). | done |
+| `ToolCall`, `Message`, `ToolSpec`, `Reply` | Provider-neutral tool request, chat message, offered tool and answer (truncated when cut; `answered_by` names the model). | done |
 | `Model` | What the harness calls: the real Client, the replay wrapper or a scripted test model. | done |
 | `Provider`, `PROVIDERS` | Endpoint, key variable and wire format of groq, deepseek and gemini. | done |
 | `read_key(var, env_file) -> str \| None` | Return var from the process environment, else from KEY=VALUE lines in .env, else None. | done |
 | `RATE_LIMIT_RETRIES`, `RATE_LIMIT_WAIT_S` | HTTP 429 is waited out at most 3 times and 90 s in total (B-046). | done |
 | `OUTPUT_RETRY_CODES`, `TOOL_USE_RETRIES` | A 400 for unparsable model output (`tool_use_failed`, `output_parse_failed`) gets one more try (B-048). | done |
 | `Client.chat(messages, tools, *, max_tokens, temperature, timeout_s) -> Reply` | Send one request in the provider's wire format and parse the answer; wait out rate limits. | done |
-| `client(cfg, transport) -> Client` | Build the client [agents] provider and model name; NoKey when its key is not set. | done |
+| `client(cfg, transport, role) -> Client` | Build the [agents] <role>_provider, <role>_model client (default: provider, model); NoKey: no key. | done |
+| `Fallback(primary, fallback)` | Sends each request to the agent's own model and, if that fails, to the fallback (D70). | done |
 | `_args(raw) -> dict` | Decode tool arguments; anything but a JSON object becomes {"_raw": text} for the guards to refuse. | done |
 | `openai_body(...)`, `openai_reply(doc) -> Reply` | Chat-completions request body and answer (Groq, DeepSeek). | done |
 | `gemini_body(...)`, `gemini_reply(doc) -> Reply` | generateContent request body (system message as systemInstruction) and answer. | done |
@@ -845,7 +846,8 @@ run_agent(spec, task, env): the only way agent work calls a model; enforces R2 t
 
 | Name | Purpose | Status |
 |---|---|---|
-| `Env` | Where agents run: the run context, plugins, the model (None: not_run, why_not says why), limits. | done |
+| `Env` | Where agents run: the run context, plugins, the model (None: not_run, why_not says why), limits, per-agent `models`. | done |
+| `_answered(call, reply)` | Note which model answered, once per model, in order of first use. | done |
 | `Task` | One agent job: the finding, its inputs (untrusted text included) and the evidence it may cite. | done |
 | `run_agent(spec, task, env) -> AgentResult` | Run one agent on one task; any failure stays in this result (R11) and is recorded and audited. | done |
 | `REPAIR`, `FINAL` | The repair request (R6) and the last-turn request for the answer (B-049). | done |
@@ -876,7 +878,8 @@ s5 investigate: AI opinions on selected vulnerability findings through the harne
 
 | Name | Purpose | Status |
 |---|---|---|
-| `default_model(cfg) -> tuple[Model \| None, str]` | Return the configured client (behind the replay cache when on), or (None, why) without a key. | done |
+| `default_model(cfg, role, replay) -> tuple[Model \| None, str]` | Return the role's client, the fallback behind it and the replay cache on top; or (None, why). | done |
+| `role_models(cfg, replay) -> dict[str, Model]` | Return the per-agent models [agents] names (the Challenger's); agents without one use the default. | done |
 | `investigate(run, cfg, registry, model, why_not) -> S5Result` | Run the agent stage within budget_s and write steps/s5.json; a crash here is failed, never a stop. | done |
 
 ## guardian/packages/npm/agent_tools.py

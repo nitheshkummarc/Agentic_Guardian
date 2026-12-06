@@ -70,11 +70,13 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-044 | fixed | 4 | agent harness | The report heading read "AI opinion: AI opinion: affected yes" |
 | B-045 | fixed | 4 | triage agents | Two eval tests passed with challenger cases missing their triage and extra files |
 | B-046 | fixed | 4 | triage agents | A rate-limit answer (HTTP 429) failed the agent at once |
-| B-047 | open | 4 | triage agents | The pinned model `llama-3.3-70b-versatile` no longer exists on Groq |
+| B-047 | fixed | 4 | triage agents | The pinned model `llama-3.3-70b-versatile` no longer exists on Groq |
 | B-048 | fixed | 4 | triage agents | Groq's 400 `tool_use_failed` (a tool call the model wrote badly) failed the agent |
 | B-049 | fixed | 4 | triage agents | An agent that kept calling tools never answered: all 3 runs of H07 ended `budget` |
 | B-050 | fixed | 4 | triage agents | The record lacked the model's final answer text |
 | B-051 | fixed | 4 | triage agents | Correct quotes were dropped for a line-number prefix or typographic marks |
+| B-052 | fixed | 4 | tests | A second pytest session deleted the first one's temp files |
+| B-053 | fixed | 4 | agent harness | Two CLI tests stubbed default_model with its old signature |
 
 ## Entries
 
@@ -653,12 +655,13 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 
 ## B-047: The pinned model `llama-3.3-70b-versatile` no longer exists on Groq
 
-- Status: open (owner decision: which model to pin, D51)
+- Status: fixed (2026-12-07, owner decision D69)
 - Found: 2026-12-06, phase 4, module triage agents
 - Found by: first live call: HTTP 404 `model_not_found`, "The model `llama-3.3-70b-versatile` does not exist or you do not have access to it"
 - Symptom: every agent call fails; `GET /openai/v1/models` for this key lists `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` as the chat models.
 - Root cause: D51 (2026-11-27) pinned a model id without a check against the provider's live list; hosted model ids are retired.
-- Fix: pending; candidate evals run with `--model` (no config change).
+- Fix: `[agents] model = "openai/gpt-oss-120b"`, `challenger_model = "qwen/qwen3.8-27b"` (owner, D69); the eval runner measures candidates with `--model` and `--challenger-model`.
+- Regression test: `tests/core/test_llm.py::test_each_role_gets_its_own_model`.
 - Prevention: `guardian doctor` could check the pinned model id against the provider's list when a key is set.
 
 ## B-048: Groq's 400 `tool_use_failed` (a tool call the model wrote badly) failed the agent
@@ -708,3 +711,27 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: these differences carry no meaning; a made-up quote still fails (`test_quote_must_match_the_cited_evidence`). Rejected: fuzzy matching (would let near-quotes through).
 - Regression test: `tests/agents/test_harness.py::test_quote_with_line_number_or_typographic_marks_still_matches`.
 - Prevention: run the claim check on real model output before trusting its drop counts.
+
+## B-052: A second pytest session deleted the first one's temp files
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 4, D69/D70 full suite (third time: 2026-11-27 and phase 2a too)
+- Found by: full suite while another session ran pytest in the same workspace: 24 invariant tests failed with FileNotFoundError and one with an evidence id missing from a half-rewritten `evidence.jsonl`; all 24 pass run alone
+- Symptom: module fixtures under `.cache/pytest/inv0/runs/` vanished between being built and being read.
+- Root cause: `pyproject.toml` `addopts` fixed `--basetemp=.cache/pytest`; pytest deletes a given basetemp at every session start, so two sessions shared and wiped one folder.
+- Fix: no fixed basetemp; `tests/conftest.py` sets `PYTEST_DEBUG_TEMPROOT` to `.cache/pytest`, so each session gets its own locked `pytest-of-<user>/pytest-N` there (pytest keeps the last 3).
+- Why this fix: temp stays inside the workspace (D54) and parallel sessions cannot collide. Rejected: the "never run two pytest sessions" rule (a habit, broken three times).
+- Regression test: `tests/core/test_workspace.py::test_each_pytest_session_gets_its_own_temp_folder` (fails with any fixed `--basetemp`).
+- Prevention: shared mutable paths get a per-process name, not a usage rule.
+
+## B-053: Two CLI tests stubbed default_model with its old signature
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 4, D69/D70 full suite
+- Found by: full suite: `TypeError: <lambda>() takes 1 positional argument but 3 were given`
+- Symptom: `test_cli_run_runs_s3_and_fails_when_it_is_not_ok` and `test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok` failed in `role_models()`.
+- Root cause: D69 changed `steps/s5_investigate.py` `default_model(cfg)` to `default_model(cfg, role, replay)` and `role_models()` calls it with three arguments; the stubs in `tests/steps/test_s3_risks.py` and `tests/steps/test_s4_prioritise.py` kept one.
+- Fix: both stubs take `(cfg, role="", replay=None)`.
+- Why this fix: the stubs must accept what the real function accepts; the CLI path is unchanged.
+- Regression test: the two CLI tests themselves (fail with the old stub).
+- Prevention: after a signature change, grep for monkeypatched stubs of that name, not only callers.

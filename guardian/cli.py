@@ -62,7 +62,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     bands = ", ".join(f"{pri.counts.get(f'band_{b}', 0)} {b}" for b in (*s4_prioritise.BANDS, "info"))
     print(f"  s4 {pri.status}: {len(pri.priorities)} scored ({bands}), {pri.counts.get('kev', 0)} in KEV")
     model, why_not = s5_investigate.default_model(cfg)
-    inv5 = s5_investigate.investigate(run, cfg, reg, model, why_not)
+    inv5 = s5_investigate.investigate(run, cfg, reg, model, why_not, s5_investigate.role_models(cfg))
     print(f"  s5 {inv5.status}: {len(inv5.opinions)} AI opinions, {inv5.counts.get('calls', 0)} agent calls")
     rep = s8_report.report(run)
     print(f"  s8 {rep.status}: {', '.join(str(run.root / f) for f in rep.files)}")
