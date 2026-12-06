@@ -69,6 +69,12 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-043 | fixed | 4 | agent harness | Three agent tests passed with the code they cover broken |
 | B-044 | fixed | 4 | agent harness | The report heading read "AI opinion: AI opinion: affected yes" |
 | B-045 | fixed | 4 | triage agents | Two eval tests passed with challenger cases missing their triage and extra files |
+| B-046 | fixed | 4 | triage agents | A rate-limit answer (HTTP 429) failed the agent at once |
+| B-047 | open | 4 | triage agents | The pinned model `llama-3.3-70b-versatile` no longer exists on Groq |
+| B-048 | fixed | 4 | triage agents | Groq's 400 `tool_use_failed` (a tool call the model wrote badly) failed the agent |
+| B-049 | fixed | 4 | triage agents | An agent that kept calling tools never answered: all 3 runs of H07 ended `budget` |
+| B-050 | fixed | 4 | triage agents | The record lacked the model's final answer text |
+| B-051 | fixed | 4 | triage agents | Correct quotes were dropped for a line-number prefix or typographic marks |
 
 ## Entries
 
@@ -632,3 +638,73 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: a challenger case without the triage under review measures nothing; only the request shows it. Rejected: a stricter oracle (it would test the oracle).
 - Regression test: the test above; both mutations now fail it (9 of 9 caught).
 - Prevention: when a scripted model stands in for a live one, one test must read what the model was sent.
+
+## B-046: A rate-limit answer (HTTP 429) failed the agent at once
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module triage agents
+- Found by: first live calls (smoke run of eval cases T01 and C01 on three Groq models)
+- Symptom: 4 of 6 agent calls ended `failed` with "HTTP 429 for api.groq.com/openai/v1/chat/completions"; Groq's free tier allows 8,000 tokens a minute per model and one agent call uses several thousand.
+- Root cause: `core/llm.py` `Client.chat()` turned every `HttpError` into `LlmError`, and `core/http.py` `post_json()` kept neither the status nor the server's Retry-After.
+- Fix: `HttpError` carries `status` and `retry_after`; `Client.chat()` waits on 429 as the server asks (else 4 s, 8 s, ...), at most `RATE_LIMIT_RETRIES` (3) times and `RATE_LIMIT_WAIT_S` (90 s) in total; other errors are never retried. The eval runner gives each case a 900 s deadline so waits do not end a case as `budget`.
+- Why this fix: a rate limit is a request to wait, not a failure of the model; bounded waits keep R10 and R11 intact. Rejected: client-side token pacing (needs per-model limits we would have to keep in sync).
+- Regression test: `tests/core/test_llm.py::test_rate_limit_waits_as_asked_then_succeeds`, `test_rate_limit_retries_are_bounded`, `test_rate_limit_without_retry_after_backs_off`.
+- Prevention: probe the live provider (limits, errors) before relying on it, as for every tool (workflow step 2).
+
+## B-047: The pinned model `llama-3.3-70b-versatile` no longer exists on Groq
+
+- Status: open (owner decision: which model to pin, D51)
+- Found: 2026-12-06, phase 4, module triage agents
+- Found by: first live call: HTTP 404 `model_not_found`, "The model `llama-3.3-70b-versatile` does not exist or you do not have access to it"
+- Symptom: every agent call fails; `GET /openai/v1/models` for this key lists `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` as the chat models.
+- Root cause: D51 (2026-11-27) pinned a model id without a check against the provider's live list; hosted model ids are retired.
+- Fix: pending; candidate evals run with `--model` (no config change).
+- Prevention: `guardian doctor` could check the pinned model id against the provider's list when a key is set.
+
+## B-048: Groq's 400 `tool_use_failed` (a tool call the model wrote badly) failed the agent
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module triage agents
+- Found by: hold-out eval on `openai/gpt-oss-120b` (8 of 27 runs `failed` with HTTP 400 after a tool round)
+- Symptom: "HTTP 400 for api.groq.com/openai/v1/chat/completions"; the recorded conversations replayed with status 200, so the request was well formed and the 400 came from the model's own output.
+- Root cause: `core/http.py` `post_json()` dropped the error code with the body, so `core/llm.py` `Client.chat()` could not tell a model-side tool-call failure from a bad request.
+- Fix: `post_json()` keeps `error.code` when it is a short snake_case token (never the message, which may echo the request); `Client.chat()` retries once on 400 `tool_use_failed` (`TOOL_USE_RETRIES`).
+- Why this fix: the model's output is not deterministic enough to fail the call on one malformed tool call; one retry is bounded. Rejected: reading Groq's `failed_generation` (model text in an error path, and provider-specific).
+- Regression test: `tests/core/test_llm.py::test_tool_use_failed_is_retried_once` (one failure recovers; two fail with the code only).
+- Prevention: keep a provider's error code, never its message.
+
+## B-049: An agent that kept calling tools never answered: all 3 runs of H07 ended `budget`
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module triage agents
+- Found by: hold-out eval on `openai/gpt-oss-120b` (H07: 8 tool calls, `max_turns 8 reached`, repeated reads and searches)
+- Symptom: the Challenger searched until the turn limit; the model was never told it had to stop.
+- Root cause: `agents/harness.py` `_run()` offered the tools on every turn, so the last allowed turn could only end in another tool call.
+- Fix: on the last turn, or once `max_tool_calls` is used, the tools are withdrawn and a user message asks for the final JSON; a tool call then is `budget` and no tool runs.
+- Why this fix: budgets stay as hard as before (R10); the model gets the chance to answer inside them. Rejected: raising `max_turns` (only moves the limit).
+- Regression test: `tests/agents/test_harness.py::test_last_turn_withdraws_the_tools_and_asks_for_the_answer`; `test_a_model_that_never_stops_ends_in_budget` checks no tool runs on the last turn.
+- Prevention: a hard limit the model cannot see needs a visible last step.
+
+## B-050: The record lacked the model's final answer text
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module triage agents
+- Found by: diagnosing a dropped claim in eval case H06 (the raw answer was not in `raw/agents/`)
+- Symptom: the record's last message was the last tool result; only the parsed and checked data was kept.
+- Root cause: `agents/harness.py` `_run()` broke out of the model loop before appending the final answer; the repair path appended it only on failure.
+- Fix: the final answer is appended before the schema gate; the repair path adds only its request.
+- Why this fix: R12 stores outputs as written; a dropped claim can only be explained from the raw answer.
+- Regression test: `tests/agents/test_harness.py::test_the_final_answer_text_is_recorded`.
+- Prevention: the record test now reads the assistant messages, not only the result.
+
+## B-051: Correct quotes were dropped for a line-number prefix or typographic marks
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module triage agents
+- Found by: hold-out eval on `openai/gpt-oss-120b`: 5 of 14 answered runs had a claim dropped as "quote not found", one forcing a Challenger to `unclear`; its answers use typographic hyphens (U+2011)
+- Symptom: quotes that read the same as the cited code did not match.
+- Root cause: `agents/claims.py` `_norm()` only collapsed whitespace; the quote side kept a copied "N: " prefix and typographic dashes and quotes.
+- Fix: `_norm()` drops "N: " line prefixes and maps typographic dashes and quotes to ASCII on both sides.
+- Why this fix: these differences carry no meaning; a made-up quote still fails (`test_quote_must_match_the_cited_evidence`). Rejected: fuzzy matching (would let near-quotes through).
+- Regression test: `tests/agents/test_harness.py::test_quote_with_line_number_or_typographic_marks_still_matches`.
+- Prevention: run the claim check on real model output before trusting its drop counts.

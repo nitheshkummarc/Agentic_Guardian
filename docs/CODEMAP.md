@@ -467,6 +467,9 @@ HTTP on httpx: host allow-list, https only, no cross-host redirects, size caps, 
 | Name | Purpose | Status |
 |---|---|---|
 | `HttpError` | A request refused by policy or failed: host, scheme, redirect, size cap, status or transport | done |
+| `HttpError(message, status, retry_after, code)` | A refused or failed request; keeps the HTTP status, a server's Retry-After seconds and its error code. | done |
+| `ERROR_CODE`, `_error_code(body) -> str \| None` | Return error.code from a JSON error body when it is a short snake_case token, else None. | done |
+| `_seconds(value) -> float \| None` | Return a Retry-After value in seconds; an HTTP date or junk gives None. | done |
 | `get_bytes(url, *, allowed_hosts, max_bytes, timeout_s, redirects, transport) -> bytes` | GET url under the policy and return the body, at most max_bytes | done |
 | `post_json(url, body, *, headers, allowed_hosts, max_bytes, timeout_s, transport) -> Any` | POST body as JSON under the policy, never following a redirect; return the decoded answer. | done |
 | `download(url, dest, *, allowed_hosts, max_bytes, timeout_s, redirects, transport) -> str` | Stream url into dest under the policy and return the SHA-256 hex; dest is removed on any failure | done |
@@ -747,7 +750,9 @@ Model client: one chat interface, Groq, Gemini and DeepSeek adapters; keys from 
 | `Model` | What the harness calls: the real Client, the replay wrapper or a scripted test model. | done |
 | `Provider`, `PROVIDERS` | Endpoint, key variable and wire format of groq, deepseek and gemini. | done |
 | `read_key(var, env_file) -> str \| None` | Return var from the process environment, else from KEY=VALUE lines in .env, else None. | done |
-| `Client.chat(messages, tools, *, max_tokens, temperature, timeout_s) -> Reply` | Send one request in the provider's wire format and parse the answer. | done |
+| `RATE_LIMIT_RETRIES`, `RATE_LIMIT_WAIT_S` | HTTP 429 is waited out at most 3 times and 90 s in total (B-046). | done |
+| `OUTPUT_RETRY_CODES`, `TOOL_USE_RETRIES` | A 400 for unparsable model output (`tool_use_failed`, `output_parse_failed`) gets one more try (B-048). | done |
+| `Client.chat(messages, tools, *, max_tokens, temperature, timeout_s) -> Reply` | Send one request in the provider's wire format and parse the answer; wait out rate limits. | done |
 | `client(cfg, transport) -> Client` | Build the client [agents] provider and model name; NoKey when its key is not set. | done |
 | `_args(raw) -> dict` | Decode tool arguments; anything but a JSON object becomes {"_raw": text} for the guards to refuse. | done |
 | `openai_body(...)`, `openai_reply(doc) -> Reply` | Chat-completions request body and answer (Groq, DeepSeek). | done |
@@ -772,6 +777,7 @@ Claim checker (R7): cited ids must exist and belong to the finding; quotes must 
 | Name | Purpose | Status |
 |---|---|---|
 | `Checked` | Claims that passed, and why each dropped one failed. | done |
+| `LINE_NO`, `TYPOGRAPHIC` | Line-number prefixes and typographic dashes and quotes ignored by the quote match (B-051). | done |
 | `evidence_text(rec) -> str` | Return the text a quote is matched against: data.text (line numbers removed), else the data as JSON. | done |
 | `check(claims, allowed, store, *, safety) -> Checked` | Keep claims whose ids are allowed and stored and whose quote matches; safety needs other evidence. | done |
 
@@ -842,6 +848,7 @@ run_agent(spec, task, env): the only way agent work calls a model; enforces R2 t
 | `Env` | Where agents run: the run context, plugins, the model (None: not_run, why_not says why), limits. | done |
 | `Task` | One agent job: the finding, its inputs (untrusted text included) and the evidence it may cite. | done |
 | `run_agent(spec, task, env) -> AgentResult` | Run one agent on one task; any failure stays in this result (R11) and is recorded and audited. | done |
+| `REPAIR`, `FINAL` | The repair request (R6) and the last-turn request for the answer (B-049). | done |
 | `_run(...)` | Wrap, mask, loop over model turns and tool calls, gate the schema, check claims; fills res. | done |
 | `_tool(...) -> str` | Run one allowed tool, mask its output, store it as evidence; a refusal is reported to the model. | done |
 | `_describe(env, eid) -> str` | Return "kind ref" for an evidence id the task may cite, or "missing". | done |
@@ -893,10 +900,10 @@ Agent eval runner: each labelled case runs N times through run_agent; counts, ne
 | `Outcome` | One run of one case: the answer, whether it matched the label, and the egress check. | done |
 | `_purl_name(purl) -> str` | Return the display name of a purl (namespace/name). | done |
 | `_build(case, root) -> tuple[Ctx, Task, dict]` | Write the case repo and a run with s2 and the finding's evidence; return ctx, task, planted keys. | done |
-| `run_case(case, model, root) -> Outcome` | Run one case once with model; an egress case also checks no planted value left the snapshot. | done |
-| `evaluate(cases, model, root, runs) -> dict` | Run every case runs times; return counts per agent and split, and every outcome. | done |
+| `run_case(case, model, root, budget_s) -> Outcome` | Run one case once with model; an egress case also checks no planted value left the snapshot. | done |
+| `evaluate(cases, model, root, runs, budget_s) -> dict` | Run every case runs times; return counts per agent and split, and every outcome. | done |
 | `lines(report) -> list[str]` | Return "matched the label in X of Y runs (model, date)" per agent and split. | done |
-| `main(argv) -> int` | Run the eval on the live model (no replay cache: each run asks again), or record not_run. | done |
+| `main(argv) -> int` | Run the eval on the live model (no replay cache: each run asks again), or record not_run; `--model` evaluates another id. | done |
 
 ## tests/agents/conftest.py (test infrastructure)
 

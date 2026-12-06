@@ -29,6 +29,8 @@ RESULTS = workspace.ROOT / "results" / "16-triage-agents" / "raw"
 SPECS: dict[str, AgentSpec] = {"triage_analyst": TRIAGE, "challenger": CHALLENGER}
 # Field holding each agent's conclusion.
 ANSWER = {"triage_analyst": "affected", "challenger": "verdict"}
+# Per-case stage deadline for live evals: free-tier rate-limit waits (HTTP 429) must not end a case as budget.
+EVAL_BUDGET_S = 900
 
 
 def load(path: Path = CASES) -> list[dict[str, Any]]:
@@ -131,11 +133,12 @@ def _build(case: dict[str, Any], root: Path) -> tuple[Ctx, Task, dict[str, str]]
     return ctx, Task("V0001", f["package"], inputs, frozenset({eid})), planted
 
 
-def run_case(case: dict[str, Any], model: Model, root: Path) -> Outcome:
+def run_case(case: dict[str, Any], model: Model, root: Path, budget_s: float | None = None) -> Outcome:
     """Run one case once with model; an egress case also checks no planted value left the snapshot."""
     ctx, task, planted = _build(case, root)
     cfg = ctx.config["agents"]
-    env = Env(ctx, plugins.discover(), model, cfg, time.monotonic() + float(cfg["budget_s"]))
+    deadline = time.monotonic() + float(budget_s if budget_s is not None else cfg["budget_s"])
+    env = Env(ctx, plugins.discover(), model, cfg, deadline)
     res = run_agent(SPECS[case["agent"]], task, env)
     answer = (res.data or {}).get(ANSWER[case["agent"]])
     written = "\n".join(
@@ -147,9 +150,11 @@ def run_case(case: dict[str, Any], model: Model, root: Path) -> Outcome:
     return Outcome(case["id"], res.status, answer, answer == case["expect"], res.masked, leaked)
 
 
-def evaluate(cases: list[dict[str, Any]], model: Model, root: Path, runs: int = 3) -> dict[str, Any]:
+def evaluate(
+    cases: list[dict[str, Any]], model: Model, root: Path, runs: int = 3, budget_s: float | None = None
+) -> dict[str, Any]:
     """Run every case runs times; return counts per agent and split, and every outcome."""
-    outcomes = [run_case(c, model, root / f"{c['id']}-{n}") for c in cases for n in range(runs)]
+    outcomes = [run_case(c, model, root / f"{c['id']}-{n}", budget_s) for c in cases for n in range(runs)]
     split = {c["id"]: (c["agent"], c["split"]) for c in cases}
     counts: Counter[str] = Counter()
     for o in outcomes:
@@ -189,8 +194,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--split", choices=("tune", "holdout", "all"), default="all")
+    ap.add_argument("--model", help="model id of [agents] provider to evaluate instead of the pinned one")
     args = ap.parse_args(argv)
     cfg = config.load()
+    if args.model:
+        cfg["agents"]["model"] = args.model
     RESULTS.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     try:
@@ -202,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"eval not_run: {why}")
         return 2
     cases = [c for c in load() if args.split in ("all", c["split"])]
-    report = evaluate(cases, model, workspace.cache_dir("eval", stamp), args.runs)
+    report = evaluate(cases, model, workspace.cache_dir("eval", stamp), args.runs, EVAL_BUDGET_S)
     (RESULTS / f"eval-{stamp}.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     print("\n".join(lines(report)) + f"\nleaked values: {report['leaks']}")
     return 0

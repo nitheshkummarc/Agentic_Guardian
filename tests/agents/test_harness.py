@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from guardian.agents import guards, recorder
+from guardian.agents import guards, harness, recorder
 from guardian.agents.harness import Task, run_agent
 from guardian.agents.specs import CHALLENGER, TRIAGE
 from guardian.core import audit, plugins, proc, redact, scanners
@@ -344,7 +344,8 @@ def test_a_model_that_never_stops_ends_in_budget(bench: Bench) -> None:
     res = run_agent(TRIAGE, bench.task(), bench.env(model, max_turns=50, max_tool_calls=3))
     assert res.status == "budget" and res.data is None and res.usage.tool_calls == 3
     res = run_agent(TRIAGE, bench.task(), bench.env(script(call("search_repo", text="merge")), max_turns=4))
-    assert res.status == "budget" and res.usage.turns == 4 and "max_turns" in (res.note or "")
+    assert res.status == "budget" and res.usage.turns == 4 and res.usage.tool_calls == 3
+    assert "max_turns" in (res.note or "")  # and no tool ran on the last turn
 
 
 def test_truncated_answer_and_large_input_are_budget(bench: Bench) -> None:
@@ -442,3 +443,43 @@ def test_every_call_writes_an_audit_event_and_the_chain_verifies(bench: Bench) -
     assert audit.verify(log) is None
     record = json.loads((bench.ctx.run.root / "raw" / "agents" / "V0001" / "triage_analyst.json").read_text())
     assert record["result"]["status"] == "ok" and record["messages"][0]["role"] == "system"
+
+
+def test_last_turn_withdraws_the_tools_and_asks_for_the_answer(bench: Bench) -> None:
+    """A model that keeps searching loses the tools on its last turn and its answer is used."""
+
+    def answer(messages: list[Message], n: int) -> Reply:
+        """Search while tools are offered; answer when they are withdrawn."""
+        if model.requests[-1].tools:
+            return call("search_repo", text="merge")
+        return final(ok_claim(last_evidence(messages)))
+
+    model = Scripted(answer)
+    res = run_agent(TRIAGE, bench.task(), bench.env(model, max_turns=3))
+    assert res.status == "ok" and res.usage.turns == 3 and res.usage.tool_calls == 2
+    assert [bool(r.tools) for r in model.requests] == [True, True, False]
+    assert model.requests[-1].messages[-1].content == harness.FINAL
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "3:   _.merge(config, req.body);",  # quoted with its line number
+        "app.post(\u2018/merge\u2019, (req, res) => {",  # typographic quotes
+    ],
+)
+def test_quote_with_line_number_or_typographic_marks_still_matches(bench: Bench, quote: str) -> None:
+    """A quote copied with its "N: " prefix or with typographic quotes and dashes still matches (B-051)."""
+    model = Scripted(
+        lambda m, n: call("read_file", path="app.js") if n == 1 else final(ok_claim(last_evidence(m), quote))
+    )
+    res = run_agent(TRIAGE, bench.task(), bench.env(model))
+    assert res.dropped_claims == [] and res.data is not None and res.data["affected"] == "yes"
+
+
+def test_the_final_answer_text_is_recorded(bench: Bench) -> None:
+    """The record keeps the model's final answer as written, not only the parsed data (R12, B-050)."""
+    run_agent(TRIAGE, bench.task(), bench.env(script(Reply(text="not json"), final(NO))))
+    record = json.loads((bench.ctx.run.root / "raw" / "agents" / "V0001" / "triage_analyst.json").read_text())
+    said = [m["content"] for m in record["messages"] if m["role"] == "assistant"]
+    assert said == ["not json", json.dumps(NO)]

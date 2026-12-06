@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,11 +11,26 @@ from typing import Any
 import httpx
 
 MAX_REDIRECTS = 5
+# An error code is kept only in this shape: never free text, which may echo the request.
+ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _CHUNK = 1 << 16
 
 
 class HttpError(Exception):
     """A request refused by policy or failed: host, scheme, redirect, size cap, status or transport."""
+
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        retry_after: float | None = None,
+        code: str | None = None,
+    ) -> None:
+        """Keep the HTTP status, a server's Retry-After seconds and its error code when there are any."""
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+        self.code = code
 
 
 def get_bytes(
@@ -78,9 +94,15 @@ def post_json(
         ):
             if resp.is_redirect:
                 raise HttpError(f"redirect refused for POST to {current.host}")
-            # Status only: an error body may echo the request.
+            # Status and error code only: an error body may echo the request.
             if resp.status_code >= 400:
-                raise HttpError(f"HTTP {resp.status_code} for {current.host}{current.path}")
+                code = _error_code(b"".join(_capped(resp.iter_bytes(_CHUNK), 65536)))
+                raise HttpError(
+                    f"HTTP {resp.status_code}{f' {code}' if code else ''} for {current.host}{current.path}",
+                    resp.status_code,
+                    _seconds(resp.headers.get("retry-after")),
+                    code,
+                )
             data = b"".join(_capped(resp.iter_bytes(_CHUNK), max_bytes))
     except httpx.HTTPError as e:
         raise HttpError(f"request failed for {current.host}: {type(e).__name__}") from e
@@ -88,6 +110,24 @@ def post_json(
         return json.loads(data)
     except ValueError as e:
         raise HttpError(f"answer from {current.host} is not JSON") from e
+
+
+def _error_code(body: bytes) -> str | None:
+    """Return error.code from a JSON error body when it is a short snake_case token, else None."""
+    try:
+        err = json.loads(body).get("error")
+        code = err.get("code") if isinstance(err, dict) else None
+    except (ValueError, AttributeError):
+        return None
+    return code if isinstance(code, str) and ERROR_CODE.fullmatch(code) else None
+
+
+def _seconds(value: str | None) -> float | None:
+    """Return a Retry-After value in seconds; an HTTP date or junk gives None."""
+    try:
+        return max(0.0, float(value)) if value is not None else None
+    except ValueError:
+        return None
 
 
 def _check_url(url: httpx.URL, allowed_hosts: Collection[str]) -> None:

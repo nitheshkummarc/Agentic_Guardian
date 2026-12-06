@@ -1,5 +1,15 @@
 # Design changelog
 
+## v3.12 (6 Dec 2026)
+
+First live agent calls (Groq free tier) and the hold-out eval on two candidate models.
+
+| Area | Change |
+|---|---|
+| Model client | 429 waited out (3 tries, 90 s); 400 `tool_use_failed` and `output_parse_failed` retried once; error code kept, message never (B-046, B-048) |
+| Agents | Tools withdrawn on the last turn with a request for the answer (B-049); final answer recorded (B-050); quote matching ignores line prefixes and typographic marks (B-051) |
+| Model | `llama-3.3-70b-versatile` retired on Groq (B-047); pin left for the owner; eval runner `--model` |
+
 ## v3.11 (6 Dec 2026)
 
 Agent harness (phase 4), decided while building it within DESIGN.md section 7.

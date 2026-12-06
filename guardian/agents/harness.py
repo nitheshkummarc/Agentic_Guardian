@@ -16,6 +16,7 @@ from guardian.core.models import AgentResult, AgentUsage
 from guardian.core.plugins import Registry
 
 REPAIR = "Your answer was rejected ({reason}). Reply with only the JSON object the instructions describe."
+FINAL = "No tool calls are left. Give your final answer now: only the JSON object the instructions describe."
 
 
 @dataclass
@@ -143,9 +144,13 @@ def _run(
     max_tokens, temperature = int(env.agents["max_output_tokens"]), float(env.agents["temperature"])
 
     while True:
+        # Last turn or no tool calls left: withdraw the tools and ask for the answer (B-049).
+        final = budget.turns == budget.max_turns - 1 or budget.tool_calls >= budget.max_tool_calls
+        if final and call.messages[-1].content != FINAL:
+            call.messages.append(Message("user", FINAL))
         reply = model.chat(
             call.messages,
-            offered,
+            [] if final else offered,
             max_tokens=max_tokens,
             temperature=temperature,
             timeout_s=budget.turn(call.messages),
@@ -153,7 +158,12 @@ def _run(
         budget.used(reply)
         if not reply.tool_calls:
             text = reply.text or ""
+            call.messages.append(Message("assistant", text))
             break
+        if final:
+            raise guards.BudgetHit(
+                f"no answer by the last turn (max_turns {budget.max_turns}, tool calls {budget.tool_calls})"
+            )
         call.messages.append(Message("assistant", reply.text or "", reply.tool_calls))
         for tc in reply.tool_calls:
             budget.tool()
@@ -163,7 +173,7 @@ def _run(
 
     out, reason = schemas.parse(spec.schema, text)
     if out is None:
-        call.messages += [Message("assistant", text), Message("user", REPAIR.format(reason=reason))]
+        call.messages.append(Message("user", REPAIR.format(reason=reason)))
         try:
             reply = model.chat(
                 call.messages,

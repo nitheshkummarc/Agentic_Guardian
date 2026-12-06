@@ -10,6 +10,11 @@ from guardian.agents.schemas import Claim
 from guardian.core.evidence import Store
 
 LINE_NO = re.compile(r"^\d+: ", re.M)
+# Typographic dashes and quotes models write in place of ASCII ones (B-051).
+TYPOGRAPHIC = str.maketrans(
+    dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-")
+    | {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'}
+)
 
 
 @dataclass
@@ -30,8 +35,8 @@ def evidence_text(rec: dict[str, Any]) -> str:
 
 
 def _norm(s: str) -> str:
-    """Collapse whitespace: a quote may wrap differently from the stored text."""
-    return " ".join(s.split())
+    """Drop "N: " line prefixes, map typographic dashes and quotes to ASCII, collapse whitespace."""
+    return " ".join(LINE_NO.sub("", s).translate(TYPOGRAPHIC).split())
 
 
 def check(claims: list[Claim], allowed: Collection[str], store: Store, *, safety: bool) -> Checked:

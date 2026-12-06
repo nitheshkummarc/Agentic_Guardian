@@ -1,11 +1,20 @@
-# Supply Guardian: design v3.11
+# Supply Guardian: design v3.12
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 to 4 done (phase 4 live eval waits for an API key); phase 5 (remediation, needs Docker) next; progress per phase in `docs/verification/`.
+- **Status:** phases 0 to 4 done (phase 4 hold-out eval run once on two candidate models, cut short by free-tier quotas; the pinned model is retired, owner to choose); phase 5 (remediation, needs Docker) next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
+
+## What changed from v3.11
+
+| Change | Section |
+|---|---|
+| Provider errors: HTTP 429 is waited out as the server asks (at most 3 times, 90 s in total); a 400 whose code says the provider could not parse the model's own output (`tool_use_failed`, `output_parse_failed`) is retried once; only the short error code is kept, never the message | 7, 9 |
+| On the last allowed turn, or once `max_tool_calls` is used, the harness withdraws the tools and asks for the final JSON; a tool call then is `budget` and no tool runs | 7 (R10) |
+| The record keeps the model's final answer as written (R12); quote matching ignores a copied "N: " prefix and typographic dashes and quotes | 7 (R7, R12) |
+| The pinned Groq model `llama-3.3-70b-versatile` no longer exists (B-047); the eval runner takes `--model` to measure a candidate without changing the pin | 7, 13 D51 |
 
 ## What changed from v3.10
 
@@ -627,6 +636,7 @@ status: ok | not_run | masked | blocked | invalid | budget | failed
 - Every tool result is masked, capped at 20,000 characters, stored as an `agent_tool` evidence record and handed back with its id. A refused tool call is reported to the model and counted; the call goes on.
 - A claim's quote is matched against the cited record's text with line numbers and whitespace differences removed.
 - Each call writes `raw/agents/<finding>/<agent>[_rebuttal].json` (a repeat takes `-2`, `-3`) with the result and the masked messages, and one `agent_call` audit event.
+- On the last allowed turn, or once `max_tool_calls` is used, the tools are withdrawn and the model is asked for its final JSON (v3.12).
 - Triage calls, then challenges, then rebuttals each run on up to `parallel` threads; the evidence store, raw records and audit chain are written under one lock.
 
 ### The evaluation harness

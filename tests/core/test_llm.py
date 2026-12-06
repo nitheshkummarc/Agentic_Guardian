@@ -151,3 +151,87 @@ def test_key_is_read_from_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(llm, "ENV_FILE", env)
     c = llm.client({**CFG, "agents": {**CFG["agents"], "provider": "gemini", "model": "gemini-x"}})
     assert (c.provider, c.model, c.key) == ("gemini", "gemini-x", "from-file") and "from-file" not in repr(c)
+
+
+def limited(
+    statuses: list[int], seen: list[httpx.Request], retry_after: str | None = "2"
+) -> httpx.MockTransport:
+    """Answer with the given statuses in order (429 with Retry-After), then a valid answer."""
+    ok = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """Record and answer the next status."""
+        seen.append(request)
+        status = statuses[len(seen) - 1] if len(seen) <= len(statuses) else 200
+        headers = {"retry-after": retry_after} if status == 429 and retry_after else {}
+        return httpx.Response(status, json=ok if status == 200 else {"error": {}}, headers=headers)
+
+    return httpx.MockTransport(handle)
+
+
+def test_rate_limit_waits_as_asked_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """HTTP 429 with Retry-After 2 is waited out twice; the third answer is used (B-046)."""
+    slept: list[float] = []
+    monkeypatch.setattr(llm.time, "sleep", slept.append)
+    seen: list[httpx.Request] = []
+    reply = make("groq", limited([429, 429], seen)).chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5)
+    assert reply.text == "{}" and len(seen) == 3 and slept == [2.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("statuses", "retry_after", "requests"),
+    [
+        ([429] * 9, "2", llm.RATE_LIMIT_RETRIES + 1),  # gives up after the retries
+        ([429] * 9, "60", 2),  # a second 60 s wait would pass RATE_LIMIT_WAIT_S
+        ([500], "2", 1),  # only 429 is retried
+    ],
+)
+def test_rate_limit_retries_are_bounded(
+    monkeypatch: pytest.MonkeyPatch, statuses: list[int], retry_after: str, requests: int
+) -> None:
+    """Retries stop at RATE_LIMIT_RETRIES or RATE_LIMIT_WAIT_S, and other errors are never retried."""
+    monkeypatch.setattr(llm.time, "sleep", lambda _s: None)
+    seen: list[httpx.Request] = []
+    with pytest.raises(llm.LlmError, match="HTTP"):
+        make("groq", limited(statuses, seen, retry_after)).chat(
+            CHAT, [], max_tokens=5, temperature=0, timeout_s=5
+        )
+    assert len(seen) == requests
+
+
+def test_rate_limit_without_retry_after_backs_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no Retry-After header the waits grow: 4 s, then 8 s."""
+    slept: list[float] = []
+    monkeypatch.setattr(llm.time, "sleep", slept.append)
+    make("groq", limited([429, 429], [], None)).chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5)
+    assert slept == [4.0, 8.0]
+
+
+@pytest.mark.parametrize(
+    ("code", "failures", "requests", "ok"),
+    [
+        ("tool_use_failed", 1, 2, True),
+        ("tool_use_failed", 2, 2, False),
+        ("output_parse_failed", 1, 2, True),
+        ("invalid_request_error", 1, 1, False),
+    ],
+)
+def test_tool_use_failed_is_retried_once(code: str, failures: int, requests: int, ok: bool) -> None:
+    """A 400 for unparsable model output gets one more try; others none; errors name only the code (B-048)."""
+    seen: list[httpx.Request] = []
+    failed = {"error": {"code": code, "message": f"echo {FAKE_KEY}", "failed_generation": "x"}}
+    answer = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """Fail the first `failures` requests with tool_use_failed, then answer."""
+        seen.append(request)
+        return httpx.Response(400, json=failed) if len(seen) <= failures else httpx.Response(200, json=answer)
+
+    client = make("groq", httpx.MockTransport(handle))
+    if ok:
+        assert client.chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5).text == "{}"
+    else:
+        with pytest.raises(llm.LlmError, match=f"HTTP 400 {code}") as e:
+            client.chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5)
+        assert "echo" not in str(e.value) and FAKE_KEY not in str(e.value)
+    assert len(seen) == requests

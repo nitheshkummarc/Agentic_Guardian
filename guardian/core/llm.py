@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +14,12 @@ from guardian.core import http, workspace
 
 Role = Literal["system", "user", "assistant", "tool"]
 ENV_FILE = workspace.ROOT / ".env"
+# Rate limits (HTTP 429): wait as the server asks, at most this many times and this long in total.
+RATE_LIMIT_RETRIES = 3
+RATE_LIMIT_WAIT_S = 90.0
+# Groq answers 400 with these codes when it cannot parse the model's own output; one more try.
+OUTPUT_RETRY_CODES = frozenset({"tool_use_failed", "output_parse_failed"})
+TOOL_USE_RETRIES = 1
 
 
 class LlmError(Exception):
@@ -143,19 +150,31 @@ class Client:
         else:
             body = gemini_body(messages, tools, max_tokens, temperature)
             headers = {"x-goog-api-key": self.key}
+        waited, tool_retries = 0.0, 0
+        for attempt in range(RATE_LIMIT_RETRIES + TOOL_USE_RETRIES + 1):
+            try:
+                doc = http.post_json(
+                    p.url.format(model=self.model),
+                    body,
+                    headers=headers,
+                    allowed_hosts=self.http_cfg["allowed_hosts"],
+                    max_bytes=self.http_cfg["max_bytes"],
+                    timeout_s=timeout_s,
+                    transport=self.transport,
+                )
+                break
+            except http.HttpError as e:
+                if e.status == 400 and e.code in OUTPUT_RETRY_CODES and tool_retries < TOOL_USE_RETRIES:
+                    tool_retries += 1
+                    continue
+                limited = attempt - tool_retries
+                wait = e.retry_after if e.retry_after is not None else 2.0 ** (limited + 2)
+                if e.status != 429 or limited == RATE_LIMIT_RETRIES or waited + wait > RATE_LIMIT_WAIT_S:
+                    raise LlmError(str(e)) from e
+                waited += wait
+                time.sleep(wait)
         try:
-            doc = http.post_json(
-                p.url.format(model=self.model),
-                body,
-                headers=headers,
-                allowed_hosts=self.http_cfg["allowed_hosts"],
-                max_bytes=self.http_cfg["max_bytes"],
-                timeout_s=timeout_s,
-                transport=self.transport,
-            )
             return openai_reply(doc) if p.wire == "openai" else gemini_reply(doc)
-        except http.HttpError as e:
-            raise LlmError(str(e)) from e
         except (KeyError, IndexError, TypeError, ValueError) as e:
             raise LlmError(f"malformed answer from {self.provider}: {type(e).__name__}") from e
 
