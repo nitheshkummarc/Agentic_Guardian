@@ -10,7 +10,7 @@ from typing import Any
 from guardian.core import fetch
 from guardian.core.context import Ctx
 from guardian.core.models import ArchiveRef, Component, PluginSignals, Signal
-from guardian.packages.npm import inventory
+from guardian.packages.npm import inventory, registry
 
 HERE = Path(__file__).parent
 RULES: dict[str, Any] = tomllib.loads((HERE / "rules.toml").read_text(encoding="utf-8"))
@@ -134,8 +134,15 @@ def signals(
                 """Append one signal for this entry."""
                 out.signals.append(_signal(ctx, rule, path, line, detail, comp, extra))
 
+            source = None if e.bundled else _foreign_source(e, (public, *private))
+            private_name = e.name in own or e.name.split("/", 1)[0] in scopes
+            # No resolved URL: origin unknown, so the name is never sent (D63).
+            private_entry = private_name or not e.resolved or bool(private and e.resolved.startswith(private))
             # Typosquats target names people type: direct or unknown, never known-transitive.
             near = lookalikes(e.name, distance_limit) if comp is None or comp.direct is not False else []
+            if near and not (e.bundled or source or private_entry):
+                near = published_after(ctx, e.name, near)
+                out.counts["typosquat_older_name"] += not near
             if near:
                 add("npm-typosquat", f"{e.name} vs {', '.join(near[:3])}", {"popular": near})
             if e.install_script:
@@ -143,7 +150,7 @@ def signals(
             if e.bundled:
                 out.counts["integrity_bundled"] += 1
                 continue
-            if source := _foreign_source(e, (public, *private)):
+            if source:
                 add("npm-non-registry-source", f"{e.name} from {source}", {"source_host": source})
                 out.counts["integrity_skipped_source"] += 1
                 continue
@@ -153,9 +160,7 @@ def signals(
                 continue
             if set(local) == {"sha1"}:
                 weak.append(e.name)
-            private_name = e.name in own or e.name.split("/", 1)[0] in scopes
-            # No resolved URL: origin unknown, so the name is never sent (D63).
-            if private_name or not e.resolved or (private and e.resolved.startswith(private)):
+            if private_entry:
                 out.counts["integrity_skipped_private"] += 1
                 continue
             try:
@@ -177,7 +182,20 @@ def signals(
         out.notes.append(
             f"integrity not checked for {out.counts['integrity_not_checked']} entries: registry query failed"
         )
+    if out.counts["typosquat_older_name"]:
+        out.notes.append(
+            f"{out.counts['typosquat_older_name']} lookalike names not flagged: "
+            "published before the popular names they resemble"
+        )
     return out
+
+
+def published_after(ctx: Ctx, name: str, near: list[str]) -> list[str]:
+    """Keep the popular names published before name; a name cannot copy a later one, unknown dates keep it."""
+    mine = registry.created(ctx, name)
+    if mine is None:
+        return near
+    return [p for p in near if (theirs := registry.created(ctx, p)) is None or theirs < mine]
 
 
 def _foreign_source(e: inventory.Entry, registries: tuple[str, ...]) -> str | None:
@@ -199,4 +217,5 @@ COUNTS = (
     "integrity_bundled",
     "integrity_skipped_source",
     "integrity_skipped_private",
+    "typosquat_older_name",
 )

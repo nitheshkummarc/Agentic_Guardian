@@ -1,6 +1,7 @@
 """archive_ref: tarball URL and published hashes for name@version from the configured npm registry."""
 
 import re
+from datetime import datetime
 from urllib.parse import quote
 
 from guardian.core import fetch
@@ -27,3 +28,20 @@ def archive_ref(ctx: Ctx, name: str, version: str) -> ArchiveRef:
     if SHASUM.fullmatch(shasum):
         hashes.setdefault("sha1", shasum)
     return ArchiveRef(name=name, version=version, url=str(dist.get("tarball") or ""), hashes=hashes)
+
+
+def created(ctx: Ctx, name: str) -> datetime | None:
+    """Return when name was first published on the registry (time.created), or None when unknown."""
+    url = f"{base_url(ctx)}{quote(name, safe='@')}"
+    try:
+        doc = fetch.registry_json(
+            url, cache=ctx.fetch_root, http_cfg=ctx.config["http"], transport=ctx.transport
+        )
+    except fetch.FetchError:
+        return None
+    t = doc.get("time") if isinstance(doc, dict) else None
+    value = t.get("created") if isinstance(t, dict) else None
+    try:
+        return datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None

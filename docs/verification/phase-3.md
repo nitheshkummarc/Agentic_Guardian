@@ -92,3 +92,21 @@ Checked with no finding: registry URLs quote the name and version (no host or pa
 | install scripts | lodahs | found (`test_install_script_signal_names_the_package`) | PASS |
 | integrity mismatch | ms | found against the recorded registry document | PASS |
 | `test_every_package`, `test_combinations` | run with npm | pass (no longer skipped) | PASS |
+
+## Follow-up after phase 3: typosquat age rule (B-039, D65), 2026-12-06
+
+Owner asked for the open phase 3 items to be decided before phase 4 (DESIGN.md v3.10):
+
+| Item | Decision |
+|---|---|
+| `npmconf` typosquat false positive (High 73.5) | fixed by the age rule: a lookalike older than every popular name it resembles is noted, not flagged (B-039, D65) |
+| npm change rules | stay deferred; built with PR mode (phase 7), the only runs that pass `--base-ref` |
+| Placeholder in commit `2c5f428` (B-038) | history kept: never pushed, made-up value, no rewrite |
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| Probe | `npmconf` older than `npm-conf` | registry `time.created`: `npmconf` 2012-08-15 (isaacs), `npm-conf` 2017-05-23 | PASS |
+| New test, 4 cases | older entry not flagged, counted, noted; newer, unknown entry date, unknown popular date flagged | pass | PASS |
+| Break-to-prove | every mutation fails a test | 6 of 6 caught (after adding the unknown-popular-date case, which the first run missed) | PASS |
+| Privacy (D63) | only the public entry and popular names are queried | test asserts the asked names; goof made 2 extra queries (801 to 803 cached documents) | PASS |
+| goof end to end | the `npmconf` signal gone, nothing else changed | run `20261206T140044Z-981f`: 8 signals (9 minus the typosquat), `typosquat_older_name` 1, 332 scored, 37 high (38 minus the typosquat); all other counts equal to result 14 | PASS |

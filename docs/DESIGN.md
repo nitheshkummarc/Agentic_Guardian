@@ -1,4 +1,4 @@
-# Supply Guardian: design v3.9
+# Supply Guardian: design v3.10
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
@@ -7,29 +7,13 @@ Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, o
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
-## What changed from v3.8
+## What changed from v3.9
 
 Earlier changes are in `CHANGELOG.md`.
 
 | Change | Section |
 |---|---|
-| Reachability in v1 is R0 and R1 only: no advisory source names the affected function for npm (goof: 0 of 317 OSV records), so R2 and R3 are never assigned; their config values stay for a later source | 3 (Task 3), 13 D61 |
-| `packages/npm/data/popular.txt` comes from the MIT `npm-high-impact` package, fetched once from the npm registry as data and never run; its version and date head the file | 6, 13 D62 |
-| The integrity check queries the registry for every lockfile entry from the public registry, cached per name and version under `.cache/fetch/`; a failed query is `not_run` for that entry, never clean. Privacy: only a public package's name and version are sent; the project's own name, workspace members, entries resolved elsewhere and scopes mapped to a private registry are never queried and are recorded as not checked | 3 (Task 4 registry trust), 9, 13 D63 |
-| "Weak integrity hash" is one informational signal per lockfile with the count and the first names; the full list is in its evidence record | 3 (Task 4 registry trust), 13 D64 |
-| Plugin hooks take their final signatures (section 6 table); `inventory` returns components, edges and gaps, so a plugin adds the root edges Syft misses (B-028); package signals carry the purl and lockfile line | 6, 8 |
-
----|---|
-| s4 `vuln` values the design left open, chosen by the owner: label severity at the midpoint of its CVSS 3.1 range; exposure dev 0.3, production 0.8, production and internet-facing 1.0; confidence is the weight of factors not graded unknown; a scanner-chosen version caps version-dependent grades at inferred and is marked unconfirmed; EPSS is the highest across a finding's CVEs; below `low` is band `info` | 3 (Task 3), 10, 13 D59 |
-| Reachability levels from the plugin's source search: R1 imported 0.5, R2 the advisory's function used 0.8, R3 that function called in a request handler with user input 1.0; R0 (no app file imports it) 0.1 only for a direct dependency and never for a KEV-listed finding; anything else uses the prior. A KEV-listed finding at R1 to R3 gets the Critical floor | 3 (Task 3), 10, 13 D12, D13 |
-
----|---|
-| OSV-Scanner always runs with `--no-resolve --no-call-analysis all`: `--offline-vulnerabilities` alone still resolves manifests over the network (deps.dev, registries) and runs Go call analysis, which builds the analysed code. Results change: manifest-only ecosystems (`requirements.txt`, `pom.xml`) get no transitive packages from OSV-Scanner; deps.dev stays the opt-in path (D4) | 4 (rule 9), 9, 13 D58 |
-| Every CVSS score each tool reports is stored as {tool, source, version, vector, score}; one is chosen by a fixed rule: the advisory publisher's own score, then NVD's primary score, then any other; CVSS 3.x before 4.0 before 2.0; OSV-Scanner's `max_severity` last. No maximum across tools | 3 (Task 3), 13 D57 |
-| A snapshot's OSV databases are never refreshed in place (`--download-offline-databases` replaces a zip that changed upstream); an ecosystem a target needs and the snapshot lacks is downloaded into a staging folder and moved in | 8 |
-| Advisory known answers: Grype, OSV-Scanner and deps.dev all draw on the GitHub Advisory Database and NVD, so their agreement checks our matching and parsing, not the advisories. A hand-checked subset read from GHSA pages before the tools ran is the known answer | 11 |
-
----
+| A typosquat must be published after the popular name it resembles: for a public lockfile entry the registry's `time.created` of both names is compared, and a lookalike older than every popular name it resembles is counted (`typosquat_older_name`) and noted, not flagged. An unknown date keeps the signal. Only public names are sent (D63) | 3 (Task 2), 13 D65 |
 
 ## 1. The problem in plain terms
 
@@ -97,6 +81,7 @@ The hackathon statement asks for an agentic AI that can discover, detect, priori
   - Grype and OSV-Scanner results are merged by alias overlap, so a CVE found by only one of them stays visible.
   - The LLM reads only what a rule flagged.
   - Change rules (new package, suspicious update, install script added) need a base ref, which s1 takes as input. Without one they do not run.
+  - A typosquat is a lookalike of a popular name published after it; a lookalike that predates every popular name it resembles is noted, not flagged (D65).
   - Our own code reads fetched archives as text, with safe extraction, and never runs them.
   - GuardDog is not in the first version. When added, it runs inside the sandbox, because its maintainers have published advisories for crafted packages that could read or write files.
 - **Trade-off:**
@@ -934,7 +919,7 @@ Fixtures: `npm-app`, `python-app`, `python-pyproject-app`, `go-app`, `mixed-app`
 
 | Test | Proves |
 |---|---|
-| `packages/npm/test_npm` | direct/dev, lock lines and edges equal `tests/expected/npm-app.toml` (manifest vs lockfile root as two paths); typosquat, install script, non-registry source, integrity mismatch and weak hash on npm-app; only public names are sent to the registry (D63); `.npmrc` tokens found and never stored; import search levels R0 and R1 |
+| `packages/npm/test_npm` | direct/dev, lock lines and edges equal `tests/expected/npm-app.toml` (manifest vs lockfile root as two paths); typosquat, install script, non-registry source, integrity mismatch and weak hash on npm-app; a lookalike older than the popular name is not flagged (D65); only public names are sent to the registry (D63); `.npmrc` tokens found and never stored; import search levels R0 and R1 |
 | `steps/test_plugin_steps` | plugin signals, leaks and reachability flow through s3, s4 and s8; a failing hook is recorded per hook and the run finishes |
 
 **Agent tests:**
@@ -1029,6 +1014,7 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D62 | Typosquat reference list | `npm-high-impact` (MIT), fetched once from the npm registry as data, version and date in the file header | Download counts over a candidate list; a hand list | Reproducible, maintained, covers the packages attackers imitate; one allowed host | Popular-but-new names miss the list until it is refreshed | The list is not refreshed for a year |
 | D63 | Integrity check scope and privacy | Every public-registry lockfile entry, metadata cached per name@version under `.cache/fetch/`; a failed query counts as not checked; only public names and versions are sent | Direct dependencies only; opt-in key | Transitive tampering is caught; repeat runs make no calls; private names never leave the machine | First run on a large lockfile makes one call per entry (about 950 for goof) | Registry rate limits, or a bulk metadata endpoint |
 | D64 | Weak integrity hash reporting | One informational signal per lockfile with the count and first names; full list in its evidence | One signal per entry | A sha1-only entry is not a tamper sign; 416 entries in goof would bury real signals | The report lists names only through evidence | Owners ask for per-entry findings |
+| D65 | Typosquat age rule | A lookalike is flagged only when the registry's `time.created` does not show it predating every popular name it resembles; unknown dates keep the signal | Hyphen-only exception; allow-list; lower severity | A squat cannot predate its target (2017 `crossenv` after `cross-env`; 2012 `npmconf` before 2017 `npm-conf`); one cached query per name | One extra registry query per lookalike and per popular name it resembles | An attacker reuses an old abandoned name (account takeover is the hijacked-update rule's job) |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

@@ -287,6 +287,58 @@ def test_typosquat_distance_rules() -> None:
     assert all(signals.distance("expres", p, 1) <= 1 for p in signals.lookalikes("expres", 2))
 
 
+@pytest.mark.parametrize(
+    ("mine", "theirs", "flagged"),
+    [
+        ("2012-05-07T19:52:34.553Z", "2016-03-01T10:00:00.000Z", False),  # older than the popular name
+        ("2017-07-19T12:00:00.000Z", "2010-12-29T19:38:25.450Z", True),  # published after it
+        (None, "2010-12-29T19:38:25.450Z", True),  # unknown date keeps the signal
+        ("2012-05-07T19:52:34.553Z", None, True),  # popular name's date unknown: kept
+    ],
+)
+def test_typosquat_needs_a_name_published_after_the_popular_one(
+    tmp_path: Path, mine: str | None, theirs: str | None, flagged: bool
+) -> None:
+    """A public lookalike published before the popular name is counted and noted, not flagged."""
+    seen: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        """Serve a package document with time.created, or 404."""
+        seen.append(str(request.url))
+        name = request.url.path.strip("/")
+        created = mine if name == "expresss" else theirs  # every popular lookalike gets theirs
+        if created is None:
+            return httpx.Response(404)
+        return httpx.Response(200, json={"name": name, "time": {"created": created}})
+
+    doc = {
+        "name": "app",
+        "lockfileVersion": 3,
+        "packages": {
+            "": {"name": "app", "dependencies": {"expresss": "1.0.0"}},
+            "node_modules/expresss": {
+                "version": "1.0.0",
+                "resolved": "https://registry.npmjs.org/expresss/-/expresss-1.0.0.tgz",
+            },
+        },
+    }
+    lock = inventory.parse("package-lock.json", json.dumps(doc), None)
+    ctx = Ctx(
+        None,
+        CFG,
+        evidence.Store(tmp_path / "ev.jsonl"),
+        tmp_path,
+        tmp_path / "f",
+        httpx.MockTransport(answer),
+    )  # type: ignore[arg-type]
+    got = signals.signals(ctx, [lock], [], NPM.archive_ref)
+    assert ("npm-typosquat" in {s.rule for s in got.signals}) is flagged
+    assert got.counts["typosquat_older_name"] == (not flagged)
+    assert any("published before" in n for n in got.notes) is (not flagged)
+    asked = {u.rsplit("/", 1)[1] for u in seen if u.count("/") == 3}
+    assert asked <= {"expresss"} | set(signals.lookalikes("expresss", 2))  # D63: public names only
+
+
 def test_install_script_signal_names_the_package(npm_app: Ctx) -> None:
     """hasInstallScript gives one signal per entry, on the entry's lockfile line."""
     got = [s for s in NPM.signals(npm_app, s2(npm_app).components).signals if s.rule == "npm-install-script"]

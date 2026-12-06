@@ -62,6 +62,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-036 | fixed | 3 | npm plugin | A step test downloaded a 3.5 GB Grype database: tests blocked httpx only |
 | B-037 | fixed | 3 | npm plugin | Syft links a dependency name to every installed version: 1,580 goof edges the lockfile does not support |
 | B-038 | fixed | 3 | npm plugin | The B-034 entry quoted its made-up header, so the leak scan flagged BUGS.md |
+| B-039 | fixed | 3 | npm plugin | goof's `npmconf` flagged High as a typosquat of `npm-conf`, a package five years younger |
 
 ## Entries
 
@@ -541,3 +542,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: bug entries name a credential shape, they never reproduce one; the value was a placeholder, so history is left as it is.
 - Regression test: the module check's Gitleaks pass over the files to commit (0 after the fix).
 - Prevention: same rule as B-034, now for docs: describe secret shapes, never write them out.
+
+## B-039: goof's `npmconf` flagged High as a typosquat of `npm-conf`, a package five years younger
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 3, module npm plugin (goof end-to-end run, result 14)
+- Found by: manual review of the goof signals
+- Symptom: `npm-typosquat` "npmconf vs npm-conf", score 73.5 (High). The registry gives `npmconf` `time.created` 2012-08-15 (maintainer isaacs) and `npm-conf` 2017-05-23.
+- Root cause: wrong assumption in `packages/npm/signals.py` `signals()`: name distance alone was taken as evidence of copying, though a name cannot imitate one published after it.
+- Fix: `registry.created()` reads `time.created` from the registry's package document (cached in `.cache/fetch/`); `signals.published_after()` keeps only popular names older than the entry. A lookalike older than all of them is counted (`typosquat_older_name`) and noted. Queried only for public entries (D63); an unknown date keeps the signal (D65).
+- Why this fix: it uses the one fact that separates a squat from a coincidence and keeps the punctuation case (`crossenv`, 2017, after `cross-env`). Rejected: a hyphen-only exception (misses `crossenv`), an allow-list (hand-kept, hides the next case), lower severity (still a false High-ish signal).
+- Regression test: `tests/packages/npm/test_npm.py::test_typosquat_needs_a_name_published_after_the_popular_one` (older, newer, unknown entry date, unknown popular date); 6 of 6 mutations caught. goof re-run `20261206T140044Z-981f`: 8 signals, `typosquat_older_name` 1.
+- Prevention: a heuristic signal states the fact it rests on; when a fact that would refute it is one cached query away, the rule asks for it.

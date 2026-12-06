@@ -1,5 +1,15 @@
 # Design changelog
 
+## v3.10 (6 Dec 2026)
+
+Owner asked for the open phase 3 items to be decided before phase 4.
+
+| Area | Change |
+|---|---|
+| Detection | Typosquat age rule: a lookalike older than the popular name it resembles is noted, not flagged (Task 2, D65; B-039) |
+| Detection | npm change rules (suspicious update, install script added) stay deferred until `--base-ref` runs are used (PR mode, phase 7) |
+| History | Commit `2c5f428` keeps the made-up placeholder B-038 removed from the files: never pushed, not a credential, no history rewrite |
+
 ## v3.9 (6 Dec 2026)
 
 Owner answers at the start of phase 3 (npm plugin).

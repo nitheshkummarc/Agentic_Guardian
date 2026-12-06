@@ -28,3 +28,7 @@
 - Vulnerabilities 315 -> 324: 9 new advisories from the 2026-12-06 database (cross-spawn x6, glob x2, mongoose x1); none removed.
 - High 9 -> 38 (37 vulnerabilities + the typosquat signal): exposure is now known from the dev flag. All 37 High vulnerabilities are production packages with exposure 1.0 (production, internet-facing) where the prior was 0.6; none of them is a new advisory. 81 dev-only findings dropped to exposure 0.3.
 - Signals 2 -> 9 (above). Secrets 0, unchanged.
+
+## Follow-up: typosquat age rule (B-039, 2026-12-06)
+
+Run `20261206T140044Z-981f`, same command and database snapshot: 8 signals (the `npmconf` typosquat is gone: `npmconf` was published in 2012, `npm-conf` in 2017; noted as "1 lookalike names not flagged"), 332 scored (0 critical, 37 high, 282 medium, 13 low). Components, edges, vulnerabilities, integrity and reachability counts equal the run above. Registry traffic: 2 package documents (`npmconf`, `npm-conf`).

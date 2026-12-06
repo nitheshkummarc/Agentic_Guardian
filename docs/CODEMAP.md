@@ -644,6 +644,7 @@ npm package signals: typosquat, install scripts, non-registry source, integrity 
 | `_signal(ctx, rule, lock, line, detail, comp, extra) -> Signal` | Build one package signal with an evidence record pointing at the lockfile entry. | done |
 | `private_scopes(ctx) -> set[str]` | Return scopes any .npmrc in the snapshot maps to its own registry; they are never queried (D63). | done |
 | `signals(ctx, locks, components, archive_ref) -> PluginSignals` | Check every lockfile entry; registry queries follow the D63 privacy rule and are counted. | done |
+| `published_after(ctx, name, near) -> list[str]` | Keep the popular names published before name; a name cannot copy a later one, unknown dates keep it. | done |
 | `_foreign_source(e, registries) -> str \| None` | Return the host (or spec) an entry comes from when it is not a configured registry, else None. | done |
 
 ## guardian/packages/npm/build_files.py
@@ -672,6 +673,7 @@ archive_ref: tarball URL and published hashes for name@version from the configur
 |---|---|---|
 | `base_url(ctx) -> str` | Return the configured registry URL with one trailing slash. | done |
 | `archive_ref(ctx, name, version) -> ArchiveRef` | Ask the registry for name@version; raise FetchError when it fails or answers for another package. | done |
+| `created(ctx, name) -> datetime \| None` | Return when name was first published on the registry (time.created), or None when unknown. | done |
 
 ## guardian/packages/npm/reachability.py
 
