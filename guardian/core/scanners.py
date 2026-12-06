@@ -121,6 +121,27 @@ def gitleaks(
     return proc.run(args, timeout_s=TIMEOUT_S, env={})  # no GITLEAKS_CONFIG* reaches it
 
 
+def gitleaks_stdin(text: str) -> proc.ProcResult:
+    """Scan text on stdin with our config, gitleaks:allow ignored (R2 egress scan); report on stdout only."""
+    args = [
+        _exe("gitleaks"),
+        "stdin",
+        "--config",
+        str(CONFIG / "gitleaks.toml"),
+        "--ignore-gitleaks-allow",
+        "-r",
+        "-",
+        "-f",
+        "json",
+        "--no-banner",
+        "--exit-code",
+        "0",
+        "--log-level",
+        "error",
+    ]
+    return proc.run(args, timeout_s=TIMEOUT_S, env={}, stdin=text.encode("utf-8"))
+
+
 @dataclass(frozen=True)
 class Leak:
     """One Gitleaks finding: allow-listed fields, vendor prefix, and whether HEAD still holds it."""

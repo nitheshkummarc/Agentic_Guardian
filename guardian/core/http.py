@@ -1,9 +1,11 @@
 """HTTP on httpx: host allow-list, https only, no cross-host redirects, size caps, timeouts."""
 
 import hashlib
+import json
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -54,6 +56,38 @@ def download(
     finally:
         part.unlink(missing_ok=True)
     return sha.hexdigest()
+
+
+def post_json(
+    url: str,
+    body: Mapping[str, Any],
+    *,
+    headers: Mapping[str, str],
+    allowed_hosts: Collection[str],
+    max_bytes: int,
+    timeout_s: float,
+    transport: httpx.BaseTransport | None = None,
+) -> Any:
+    """POST body as JSON under the policy, never following a redirect; return the decoded answer."""
+    current = httpx.URL(url)
+    _check_url(current, allowed_hosts)
+    try:
+        with (
+            httpx.Client(timeout=timeout_s, follow_redirects=False, transport=transport) as client,
+            client.stream("POST", current, json=dict(body), headers=dict(headers)) as resp,
+        ):
+            if resp.is_redirect:
+                raise HttpError(f"redirect refused for POST to {current.host}")
+            # Status only: an error body may echo the request.
+            if resp.status_code >= 400:
+                raise HttpError(f"HTTP {resp.status_code} for {current.host}{current.path}")
+            data = b"".join(_capped(resp.iter_bytes(_CHUNK), max_bytes))
+    except httpx.HTTPError as e:
+        raise HttpError(f"request failed for {current.host}: {type(e).__name__}") from e
+    try:
+        return json.loads(data)
+    except ValueError as e:
+        raise HttpError(f"answer from {current.host} is not JSON") from e
 
 
 def _check_url(url: httpx.URL, allowed_hosts: Collection[str]) -> None:

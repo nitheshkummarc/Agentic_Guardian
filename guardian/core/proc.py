@@ -49,8 +49,10 @@ def clean_env(home: Path, extra: Mapping[str, str] | None = None) -> dict[str, s
     return env
 
 
-def run(argv: Sequence[str], *, timeout_s: float, env: Mapping[str, str] | None = None) -> ProcResult:
-    """Run argv without a shell in a fresh empty dir under .cache/proc/ (also HOME); return a ProcResult."""
+def run(
+    argv: Sequence[str], *, timeout_s: float, env: Mapping[str, str] | None = None, stdin: bytes | None = None
+) -> ProcResult:
+    """Run argv without a shell in a fresh empty dir under .cache/proc/ (also HOME); stdin bytes or none."""
     scratch = Path(tempfile.mkdtemp(prefix="p-", dir=workspace.cache_dir("proc")))
     start = time.monotonic()
     args = tuple(str(a) for a in argv)
@@ -61,8 +63,9 @@ def run(argv: Sequence[str], *, timeout_s: float, env: Mapping[str, str] | None 
             env=clean_env(scratch, env),
             capture_output=True,
             timeout=timeout_s,
-            stdin=subprocess.DEVNULL,
             check=False,
+            input=stdin,
+            stdin=None if stdin is not None else subprocess.DEVNULL,
         )
         return ProcResult(args, p.returncode, p.stdout, _text(p.stderr), _since(start))
     except subprocess.TimeoutExpired as e:

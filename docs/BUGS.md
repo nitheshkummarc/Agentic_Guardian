@@ -63,6 +63,11 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-037 | fixed | 3 | npm plugin | Syft links a dependency name to every installed version: 1,580 goof edges the lockfile does not support |
 | B-038 | fixed | 3 | npm plugin | The B-034 entry quoted its made-up header, so the leak scan flagged BUGS.md |
 | B-039 | fixed | 3 | npm plugin | goof's `npmconf` flagged High as a typosquat of `npm-conf`, a package five years younger |
+| B-040 | fixed | 4 | agent harness | `find_call_sites` hid a call on the same line as the import |
+| B-041 | fixed | 4 | agent harness | A second record for the same finding and agent raised FileExistsError out of `run_agent` |
+| B-042 | fixed | 4 | agent harness | Agent audit events named their type under `type`, every other event under `event` |
+| B-043 | fixed | 4 | agent harness | Three agent tests passed with the code they cover broken |
+| B-044 | fixed | 4 | agent harness | The report heading read "AI opinion: AI opinion: affected yes" |
 
 ## Entries
 
@@ -554,3 +559,63 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: it uses the one fact that separates a squat from a coincidence and keeps the punctuation case (`crossenv`, 2017, after `cross-env`). Rejected: a hyphen-only exception (misses `crossenv`), an allow-list (hand-kept, hides the next case), lower severity (still a false High-ish signal).
 - Regression test: `tests/packages/npm/test_npm.py::test_typosquat_needs_a_name_published_after_the_popular_one` (older, newer, unknown entry date, unknown popular date); 6 of 6 mutations caught. goof re-run `20261206T140044Z-981f`: 8 signals, `typosquat_older_name` 1.
 - Prevention: a heuristic signal states the fact it rests on; when a fact that would refute it is one cached query away, the rule asks for it.
+
+## B-040: `find_call_sites` hid a call on the same line as the import
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module agent harness
+- Found by: break-to-prove (the import-line exclusion could be removed with no test failing)
+- Symptom: for `const p = require('lodash'); p.pick(q);` the tool listed no call site.
+- Root cause: `packages/npm/agent_tools.py` `find_call_sites()` skipped every line matching the import pattern, assuming an import line holds no call.
+- Fix: the exclusion is gone; the call pattern (`name(` or `name.f(`) never matches the import itself.
+- Why this fix: the exclusion guarded against nothing and hid real calls. Rejected: stripping the import text from the line (more code, same result).
+- Regression test: `tests/packages/npm/test_npm.py::test_agent_tools_find_imports_and_call_sites` (`c.js` case); fails with the exclusion back.
+- Prevention: break-to-prove every condition, not only every function.
+
+## B-041: A second record for the same finding and agent raised FileExistsError out of `run_agent`
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module agent harness
+- Found by: `tests/agents/test_harness.py::test_untrusted_text_sits_inside_a_random_boundary` (two calls on one run)
+- Symptom: `FileExistsError: raw/agents/V0001/triage_analyst.json`, raised from `run_agent`.
+- Root cause: `agents/recorder.py` `record()` wrote with the write-once `Run.write_raw()` under a fixed name, outside the harness's error handling, so a repeat broke R11.
+- Fix: `record()` takes the next free name (`<name>-2`, `-3`, ...); raw files stay write-once.
+- Why this fix: a repeat call (a retry, a second stage) is legal and must never replace or lose a record. Rejected: overwriting (breaks write-once), catching the error (loses the record).
+- Regression test: the boundary test above runs two calls on one finding; it failed before the fix.
+- Prevention: anything run_agent does after the model loop must not raise; record and audit are the only steps there.
+
+## B-042: Agent audit events named their type under `type`, every other event under `event`
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module agent harness
+- Found by: `tests/steps/test_invariants.py::test_s1_invariants` (KeyError `event` once s5 ran on every fixture)
+- Symptom: the s1 invariant reads `event["event"]` for every audit line; agent lines had `type`.
+- Root cause: `agents/harness.py` `run_agent()` wrote `{"type": "agent_call", ...}`; `core/audit.py` callers all use `event` as the type key.
+- Fix: `{"event": "agent_call", ...}`.
+- Why this fix: one key for the event type keeps the chain readable by one reader. Rejected: teaching readers both keys.
+- Regression test: `test_s1_invariants` on every fixture (s5 now runs in the invariant runs).
+- Prevention: running the new step inside the stage-check fixture catches shape drift against older readers.
+
+## B-043: Three agent tests passed with the code they cover broken
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module agent harness
+- Found by: break-to-prove (42 mutations, 3 survived)
+- Symptom: (1) R1: `_vuln()` returning True for every kind still passed the zero-calls test; (2) R5: a fixed boundary still passed the random-boundary test; (3) R7: removing the line-number strip still passed the quote test.
+- Root cause: (1) `tests/agents/test_orchestrator.py` only watched the calls, and `orchestrator.investigate()` also drops ids missing from s3, so the eligibility rule was never tested alone; (2) the test injected the very marker the mutation fixed, so the redraw loop hid it; (3) the quote test used a one-line quote.
+- Fix: (1) the test also checks `orchestrator.select()` returns only vulnerabilities; (2) the injected marker is a different value; (3) the good quote spans two numbered lines. The jail test now checks which check refused each path.
+- Why this fix: each test now fails on the mutation that survived. Rejected: dropping the redundant s3 filter (it is defence in depth).
+- Regression test: the three tests named above; 42 of 42 mutations caught after the fix (plus 2 for the npm agent tools).
+- Prevention: when two checks guard one rule, test each alone.
+
+## B-044: The report heading read "AI opinion: AI opinion: affected yes"
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 4, module agent harness
+- Found by: manual review of report.html from the scripted goof run (`.cache/p4-scripted/`)
+- Symptom: every opinion heading repeated the prefix.
+- Root cause: `agents/orchestrator.py` `outcome()` put "AI opinion:" into the label, and `core/report.py` `_opinion()` adds it again.
+- Fix: labels are plain conclusions ("affected yes, challenge agreed", "disputed: ...", "likely not affected (AI)"); the report adds "AI opinion:" once.
+- Why this fix: the R14 label belongs to the display; s5 keeps the conclusion. Rejected: stripping the prefix in the report.
+- Regression test: `tests/agents/test_report_ai.py::test_report_labels_ai_output_with_evidence_and_counts` asserts the prefix appears once.
+- Prevention: open the rendered output of every module, not only its numbers (workflow 7b).

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from guardian.core import config, evidence, intel, workspace
-from guardian.core.models import Component, S2Result, S3Result, S4Result, S8Result, Score, Vuln
+from guardian.core.models import Component, S2Result, S3Result, S4Result, S5Result, S8Result, Score, Vuln
 from guardian.steps import s4_prioritise
 from tests.core.test_intel import INTEL, FakeFeeds
 from tests.fixtures import build
@@ -508,9 +508,17 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
         "report",
         lambda r: (order.append("s8"), S8Result(status="ok", files=["report.html"]))[1],
     )
+    monkeypatch.setattr(cli.s5_investigate, "default_model", lambda cfg: (None, "agents not run: no key"))
+    monkeypatch.setattr(
+        cli.s5_investigate,
+        "investigate",
+        lambda *a: (order.append("s5"), S5Result(status="not_run", provider=None, model=None, worst_case=0))[
+            1
+        ],
+    )
     monkeypatch.setattr(cli.config, "load", lambda path: {"plugins": {"enabled": ["*"], "disabled": []}})
     assert cli.main(["run", "x", "--consent-by", "T"]) == 1
-    assert order == ["s3", "s4", "s8"]  # s8 always runs, even after an s4 that is not ok
+    assert order == ["s3", "s4", "s5", "s8"]  # s8 always runs, even after an s4 that is not ok
 
 
 def test_malformed_cve_ids_never_reach_the_epss_query() -> None:

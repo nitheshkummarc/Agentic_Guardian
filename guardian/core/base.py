@@ -1,7 +1,9 @@
 """PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6)."""
 
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from fnmatch import fnmatch
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from guardian.core import identity
 from guardian.core.models import (
@@ -21,6 +23,32 @@ FileKind = Literal["manifest", "lockfile"]
 BuildTarget = Literal["ci", "container"]
 
 
+class ToolRefused(Exception):
+    """A read-only agent tool refuses its arguments; the harness tells the model and the call goes on."""
+
+
+@dataclass(frozen=True)
+class ToolOut:
+    """A tool result: text for the model, the evidence ref it is stored under (None: not stored)."""
+
+    text: str
+    ref: str | None
+    # Text from inside a package (README, package.json): never evidence of safety (R7).
+    self_description: bool = False
+    # Lines carry "N: " prefixes the quote check removes.
+    numbered: bool = False
+
+
+@dataclass(frozen=True)
+class AgentTool:
+    """A read-only tool offered to agents: name, description, JSON schema of its arguments, the function."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    run: Callable[["Ctx", Mapping[str, Any]], ToolOut]
+
+
 class PackageType:
     """Base for every ecosystem plugin; each hook here is the fallback a plugin may override."""
 
@@ -29,6 +57,8 @@ class PackageType:
     manifests: ClassVar[tuple[str, ...]] = ()
     lockfiles: ClassVar[tuple[str, ...]] = ()
     priority: ClassVar[int] = 0
+    # Installed third-party package folders: skipped by agent searches; their text is the package's own (R7).
+    vendor_dirs: ClassVar[tuple[str, ...]] = ()
 
     def kind_of(self, rel_path: str) -> FileKind | None:
         """Return manifest or lockfile when the file name matches a declared pattern, else None."""
@@ -62,6 +92,10 @@ class PackageType:
     def reachability(self, ctx: "Ctx", components: list[Component]) -> dict[str, Reachability]:
         """Source-search level per purl; generic: empty, so every finding keeps the prior."""
         return {}
+
+    def agent_tools(self, ctx: "Ctx") -> list[AgentTool]:
+        """Ecosystem-aware read-only tools for agents (s5); generic: none."""
+        return []
 
     def norm_name(self, name: str) -> str:
         """Normalise a package name; generic: lowercase."""

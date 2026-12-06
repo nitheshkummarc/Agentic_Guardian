@@ -58,6 +58,12 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Priority` | One finding's score: factors, overrides applied, band and the confidence shown (D59). | done |
 | `IntelSource` | One intel feed in s4: status, cache day, catalog version or score dates, and its evidence id. | done |
 | `S4Result` | steps/s4.json: one priority per finding (highest first), the intel used, counts and notes. | done |
+| `AgentStatus` | ok, not_run, masked, blocked, invalid, budget, failed (DESIGN.md section 7). | done |
+| `AgentUsage` | Model requests, tool calls and reported tokens of one agent call. | done |
+| `AgentResult` | One agent call (DESIGN.md section 7): status, checked output or None, dropped claims, masked count. | done |
+| `Opinion` | The AI opinion on one finding: triage, optional challenge and rebuttal, code-decided outcome. | done |
+| `Opinion.calls() -> list[AgentResult]` | Return the agent calls in order: triage, challenge, rebuttal. | done |
+| `S5Result` | steps/s5.json: agent opinions (advice only, R8), the pinned provider and model, call counts. | done |
 | `EvidenceRef` | One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing. | done |
 | `Finding` | One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path. | done |
 | `SecretFinding` | One secret in the report: the s3 secret and its s4 priority (None: not scored). | done |
@@ -130,6 +136,7 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 | Name | Purpose | Status |
 |---|---|---|
 | `PackageType` | Base for every ecosystem plugin; each hook here is the fallback a plugin may override. | done |
+| `PackageType.vendor_dirs` | Installed third-party package folders: skipped by agent searches; their text is the package's own (R7). | done |
 | `PackageType.kind_of(rel_path) -> FileKind \| None` | Return manifest or lockfile when the file name matches a declared pattern, else None. | done |
 | `PackageType.inventory(ctx, components) -> PluginInventory` | Refine Syft's components of this plugin's purl types; generic: unchanged, no edges or gaps. | done |
 | `PackageType.signals(ctx, components) -> PluginSignals` | Package signals (typosquat, install scripts, integrity); generic: none. | done |
@@ -137,6 +144,10 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 | `PackageType.leaks(ctx, paths) -> list[Secret]` | Credentials in this ecosystem's config files at HEAD (kind secret); generic: none. | done |
 | `PackageType.archive_ref(ctx, name, version) -> ArchiveRef \| None` | Registry archive URL and published hashes for name@version; generic: None (fetch not available). | done |
 | `PackageType.reachability(ctx, components) -> dict[str, Reachability]` | Source-search level per purl; generic: empty, so every finding keeps the prior. | done |
+| `PackageType.agent_tools(ctx) -> list[AgentTool]` | Ecosystem-aware read-only tools for agents (s5); generic: none. | done |
+| `ToolRefused` | A read-only agent tool refuses its arguments; the harness tells the model and the call goes on. | done |
+| `ToolOut` | A tool result: text for the model, the evidence ref it is stored under (None: not stored). | done |
+| `AgentTool` | A read-only tool offered to agents: name, description, JSON schema of its arguments, the function. | done |
 | `PackageType.norm_name(name) -> str` | Normalise a package name; generic: lowercase. | done |
 | `PackageType.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Sort key for versions; generic: numeric parts (heuristic). | done |
 
@@ -218,6 +229,7 @@ Run the pinned scanners with our configs from config/tools/ (design rule 9); Git
 | `GITLEAKS_FIELDS` | DESIGN.md Task 2b allow-list (D40); every other field is dropped | done |
 | `gitleaks(mode, source, ignore_dir, max_mb, max_commits) -> proc.ProcResult` | Run Gitleaks on a no-checkout clone (git) or a HEAD tree (dir); the report comes on stdout only. | done |
 | `Leak` | One Gitleaks finding: allow-listed fields, vendor prefix, and whether HEAD still holds it. | done |
+| `gitleaks_stdin(text) -> ProcResult` | Scan text on stdin with our config, gitleaks:allow ignored (R2 egress scan); report on stdout only. | done |
 | `gitleaks_findings(stdout, root, at_head) -> list[Leak]` | Reduce a Gitleaks JSON report; Secret is read once here (prefix, HEAD check), then dropped. | done |
 
 ## guardian/steps/s2_inventory.py
@@ -297,6 +309,8 @@ Masking: the only code that turns a secret into something shown, a known vendor 
 |---|---|---|
 | `PREFIXES` | Non-secret prefixes vendors put on their tokens; no hash is ever kept | done |
 | `prefix(secret) -> str \| None` | Return the known vendor prefix secret starts with, or None. | done |
+| `MASK` | The text a masked value becomes: `[MASKED]`. | done |
+| `mask(text) -> tuple[str, int]` | Replace private key blocks and prefixed vendor tokens with MASK; return the text and the count. | done |
 
 ## guardian/rules/files.py
 
@@ -414,7 +428,10 @@ Build report.json from a run's step files and render the self-contained report.h
 | `_score_head(fid, p) -> str` | Return the band, score, confidence and overrides line of one finding. | done |
 | `_factors(p) -> str` | Return the score factor table, or nothing when not scored. | done |
 | `_secret(s, refs) -> str` | Return one secret's section: where it is, rule, vendor prefix only, score and evidence. | done |
-| `_finding(f, refs) -> str` | Return one finding's section. | done |
+| `_agent_block(title, r, refs) -> str` | Return one agent's part of an AI opinion: status, conclusion, claims with evidence links, counts. | done |
+| `_opinion(o, refs) -> str` | Return a finding's AI opinion block (R14), or nothing when no agent looked at it. | done |
+| `_finding(f, refs, o) -> str` | Return one finding's section, with its AI opinion when there is one. | done |
+| `_ai_part(r) -> str` | Return the AI summary line: how many findings got an opinion, by which model, values masked. | done |
 | `_overview_score(fid, p) -> str` | Return the band and score cell of a findings or secrets table. | done |
 | `_secrets_part(r) -> str` | Return the secrets table and sections; values are never shown, only a vendor prefix. | done |
 | `_signal(s, refs) -> str` | Return one signal's section: rule, file and line, what matched, score and evidence. | done |
@@ -439,7 +456,7 @@ Run a subprocess with no shell, a timeout, a clean environment and an empty work
 |---|---|---|
 | `ProcResult` | Outcome of one subprocess run: exit code (None if it never finished), raw stdout bytes, stderr text | done |
 | `clean_env(home, extra) -> dict` | Return a minimal environment: OS essentials, every home variable set to home, then extra | done |
-| `run(argv, *, timeout_s, env) -> ProcResult` | Run argv without a shell in a fresh empty dir under .cache/proc/ (also HOME); return a ProcResult | done |
+| `run(argv, *, timeout_s, env, stdin) -> ProcResult` | Run argv without a shell in a fresh empty dir under .cache/proc/ (also HOME); stdin bytes or none. | done |
 | `_text(data) -> str` | Decode stderr bytes for messages; undecodable bytes are replaced | done |
 | `_since(start) -> float` | Seconds since start, rounded to milliseconds | done |
 
@@ -451,6 +468,7 @@ HTTP on httpx: host allow-list, https only, no cross-host redirects, size caps, 
 |---|---|---|
 | `HttpError` | A request refused by policy or failed: host, scheme, redirect, size cap, status or transport | done |
 | `get_bytes(url, *, allowed_hosts, max_bytes, timeout_s, redirects, transport) -> bytes` | GET url under the policy and return the body, at most max_bytes | done |
+| `post_json(url, body, *, headers, allowed_hosts, max_bytes, timeout_s, transport) -> Any` | POST body as JSON under the policy, never following a redirect; return the decoded answer. | done |
 | `download(url, dest, *, allowed_hosts, max_bytes, timeout_s, redirects, transport) -> str` | Stream url into dest under the policy and return the SHA-256 hex; dest is removed on any failure | done |
 | `_check_url(url, allowed_hosts)` | Refuse a non-https URL or a host outside the allow-list | done |
 | `_open(...)` | Follow allowed redirects by hand and yield the final body as capped chunks | done |
@@ -534,7 +552,7 @@ Command line entry point: guardian run and guardian doctor (more commands arrive
 |---|---|---|
 | `doctor_checks() -> list[sandbox.Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images. | done |
 | `cmd_doctor(_) -> int` | Print one line per check and return 1 if any failed. | done |
-| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target; print where the run folder is. | done |
+| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target (s1 to s5, s8); print where the run folder is. | done |
 | `main(argv) -> int` | Parse argv and run the chosen command. | done |
 
 ## tests/fixtures/plugins/toyeco/__init__.py (test infrastructure)
@@ -602,6 +620,8 @@ npm plugin: lockfile inventory, package signals, .npmrc leaks, registry archive 
 | `Npm.leaks(ctx, paths) -> list[Secret]` | Literal credentials in .npmrc files. | done |
 | `Npm.archive_ref(ctx, name, version) -> ArchiveRef` | Tarball URL and registry hashes for name@version. | done |
 | `Npm.reachability(ctx, components) -> dict[str, Reachability]` | Import search over the app's own source files. | done |
+| `Npm.agent_tools(ctx) -> list[AgentTool]` | find_imports and find_call_sites over the app's own source files. | done |
+| `Npm.vendor_dirs` | `node_modules`, `bower_components`. | done |
 
 ## guardian/packages/npm/detect.py
 
@@ -714,3 +734,150 @@ Test-wide guard: no test reaches the network, through httpx or a scanner's datab
 | Name | Purpose | Status |
 |---|---|---|
 | `no_network(monkeypatch)` | Patch httpx's real transport and the scanner database downloads for every test (testing.md). | done |
+
+## guardian/core/llm.py
+
+Model client: one chat interface, Groq, Gemini and DeepSeek adapters; keys from env or .env (D51).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `LlmError` | A model request failed, was refused by the HTTP policy, or came back malformed. | done |
+| `NoKey` | The provider's API key is not set: agents are not_run (R11). | done |
+| `ToolCall`, `Message`, `ToolSpec`, `Reply` | Provider-neutral tool request, chat message, offered tool and answer (truncated when the output cap cut it). | done |
+| `Model` | What the harness calls: the real Client, the replay wrapper or a scripted test model. | done |
+| `Provider`, `PROVIDERS` | Endpoint, key variable and wire format of groq, deepseek and gemini. | done |
+| `read_key(var, env_file) -> str \| None` | Return var from the process environment, else from KEY=VALUE lines in .env, else None. | done |
+| `Client.chat(messages, tools, *, max_tokens, temperature, timeout_s) -> Reply` | Send one request in the provider's wire format and parse the answer. | done |
+| `client(cfg, transport) -> Client` | Build the client [agents] provider and model name; NoKey when its key is not set. | done |
+| `_args(raw) -> dict` | Decode tool arguments; anything but a JSON object becomes {"_raw": text} for the guards to refuse. | done |
+| `openai_body(...)`, `openai_reply(doc) -> Reply` | Chat-completions request body and answer (Groq, DeepSeek). | done |
+| `gemini_body(...)`, `gemini_reply(doc) -> Reply` | generateContent request body (system message as systemInstruction) and answer. | done |
+
+## guardian/agents/schemas.py
+
+Agent output schemas (R6): no extra fields, enums, length caps; validated by code, never trusted.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Output` | Base for agent outputs: unknown fields are refused. | done |
+| `Claim` | One statement with the evidence ids it rests on and an optional exact quote from that evidence. | done |
+| `Triage` | Triage Analyst: is this repo affected, under which conditions, with what impact. | done |
+| `Challenge` | Challenger: agree or disagree with a triage, the counter-evidence, and checks still missing. | done |
+| `parse(schema, text) -> tuple[Output \| None, str \| None]` | Return (validated output, None) or (None, short reason); a ```json fence is allowed. | done |
+
+## guardian/agents/claims.py
+
+Claim checker (R7): cited ids must exist and belong to the finding; quotes must match stored evidence.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Checked` | Claims that passed, and why each dropped one failed. | done |
+| `evidence_text(rec) -> str` | Return the text a quote is matched against: data.text (line numbers removed), else the data as JSON. | done |
+| `check(claims, allowed, store, *, safety) -> Checked` | Keep claims whose ids are allowed and stored and whose quote matches; safety needs other evidence. | done |
+
+## guardian/agents/guards.py
+
+Harness guards: tool allow-list (R3), path jail (R4), egress scan (R2), fixed budgets (R10).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Refused`, `BudgetHit`, `Blocked` | Tool refusal (the call goes on), budget hit (status budget), egress failure (status blocked). | done |
+| `Budget` | Per-call limits from [agents] plus the stage deadline; `turn()`, `tool()`, `used()` raise BudgetHit. | done |
+| `estimate_tokens(messages) -> int` | Rough input size: 4 characters per token over contents and tool arguments. | done |
+| `allow(name, allowed)` | Refuse a tool outside the agent's fixed list (R3). | done |
+| `jail(rel, root) -> Path` | Resolve a relative path inside root; refuse absolute, '..', .git and escaping links (R4). | done |
+| `cap(text, limit) -> str` | Cut text at limit characters and say so. | done |
+| `egress(text) -> tuple[str, int]` | Mask with redact.mask, then with every Gitleaks hit; Blocked if it fails or a hit survives (R2). | done |
+| `_scan(text) -> list[str]` | Return the values Gitleaks finds in text (memory only); Blocked when it cannot run. | done |
+
+## guardian/agents/tools.py
+
+Generic read-only agent tools: read_file, search_repo, get_path, get_evidence (R3, R4).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `_int(args, key, default) -> int` | Read a positive integer argument; Refused for anything else. | done |
+| `read_file(ctx, args, vendor) -> ToolOut` | Return up to 200 numbered lines of a snapshot file; vendor-dir files are package text. | done |
+| `search_repo(ctx, args, vendor) -> ToolOut` | Find a literal string in the app's text files (not .git or vendor dirs); at most 50 lines. | done |
+| `get_path(ctx, args) -> ToolOut` | Return the shortest dependency path from a root to the package (purl) in this run's inventory. | done |
+| `generic(allowed_evidence, vendor) -> list[AgentTool]` | Return the generic tools; get_evidence reads only the evidence this call may cite. | done |
+
+## guardian/agents/specs.py
+
+AgentSpec per agent: eligibility, tools, output schema, prompt, safety rule; limits from [agents].
+
+| Name | Purpose | Status |
+|---|---|---|
+| `AgentSpec` | What one agent may see, call and return; the harness enforces every field. | done |
+| `AgentSpec.prompt(boundary) -> str` | Return the system prompt with this call's data boundary filled in (R5). | done |
+| `TRIAGE`, `CHALLENGER` | The Triage Analyst and Challenger specs. | done |
+
+## guardian/agents/knowledge.py
+
+Knowledge pack and tools of the plugin that owns a finding's purl type; empty for no plugin.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `owner(registry, purl) -> PackageType \| None` | Return the loaded plugin whose purl_types include the purl's type. | done |
+| `pack(registry, purl) -> str` | Return the owning plugin's knowledge.md, or "" when there is none. | done |
+| `plugin_tools(registry, ctx, purl) -> list[AgentTool]` | Return the owning plugin's agent_tools(); a failing hook gives none (rule 5). | done |
+
+## guardian/agents/recorder.py
+
+Agent call records under raw/agents/, the replay cache (R12) and one audit event per call (R13).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `request_hash(provider, model, messages, **extra) -> str` | SHA-256 over provider, model, messages (boundary blanked), settings: replay key, prompt hash. | done |
+| `record(run, finding, name, doc) -> str` | Write raw/agents/<finding>/<name>.json once (then <name>-2, ...); return its path in raw/. | done |
+| `audit_event(run, event)` | Append one event to the run's hash-chained audit.jsonl. | done |
+| `Replay` | Model wrapper: a request seen before returns the stored answer; otherwise ask inner and store it. | done |
+
+## guardian/agents/harness.py
+
+run_agent(spec, task, env): the only way agent work calls a model; enforces R2 to R7 and R10 to R13.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Env` | Where agents run: the run context, plugins, the model (None: not_run, why_not says why), limits. | done |
+| `Task` | One agent job: the finding, its inputs (untrusted text included) and the evidence it may cite. | done |
+| `run_agent(spec, task, env) -> AgentResult` | Run one agent on one task; any failure stays in this result (R11) and is recorded and audited. | done |
+| `_run(...)` | Wrap, mask, loop over model turns and tool calls, gate the schema, check claims; fills res. | done |
+| `_tool(...) -> str` | Run one allowed tool, mask its output, store it as evidence; a refusal is reported to the model. | done |
+| `_describe(env, eid) -> str` | Return "kind ref" for an evidence id the task may cite, or "missing". | done |
+
+## guardian/agents/orchestrator.py
+
+Plain-code orchestrator: who runs (R1), the Challenger rule, one rebuttal round, disputes shown (R9).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `worst_case(agents) -> int` | Most agent calls one run can make with these limits: triage, challenges and rebuttals. | done |
+| `select(s4, agents) -> list[Priority]` | Top triage_top_n eligible findings by score, ties by id; secrets and signals never qualify (R1). | done |
+| `challenged(opinions, agents) -> list[Opinion]` | Triaged findings the Challenger rule picks: 'no' first, then score at least the minimum or KEV. | done |
+| `outcome(o) -> tuple[Outcome, str]` | Return (outcome, label shown after "AI opinion:"); code, not a model, names a dispute (R9). | done |
+| `investigate(env, s2, s3, s4, run) -> list[Opinion]` | Triage the selected findings, challenge by rule, one rebuttal; no model decides. | done |
+
+## guardian/agents/prompts/
+
+`triage_analyst.md`, `challenger.md`: system prompts with the `{boundary}` placeholder, the data rule, the evidence id format with one valid and one invalid claim, and length caps per field.
+
+## guardian/steps/s5_investigate.py
+
+s5 investigate: AI opinions on selected vulnerability findings through the harness; never a score.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `default_model(cfg) -> tuple[Model \| None, str]` | Return the configured client (behind the replay cache when on), or (None, why) without a key. | done |
+| `investigate(run, cfg, registry, model, why_not) -> S5Result` | Run the agent stage within budget_s and write steps/s5.json; a crash here is failed, never a stop. | done |
+
+## guardian/packages/npm/agent_tools.py
+
+npm agent tools: find_imports and find_call_sites over the app's own source files (read-only).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `_package(args) -> str` | Read the package name argument. | done |
+| `find_imports(ctx, args) -> ToolOut` | List the app files and lines that require or import the package. | done |
+| `find_call_sites(ctx, args) -> ToolOut` | List lines that use a name bound to the package's import (x.f(...), f(...)); at most 50 lines. | done |
+| `agent_tools() -> list[AgentTool]` | Return the npm tools offered to agents next to the generic ones. | done |

@@ -39,3 +39,20 @@ def test_no_hash_or_value_is_returned() -> None:
         assert value not in got
         for algo in ("md5", "sha1", "sha256"):
             assert hashlib.new(algo, value.encode()).hexdigest() not in got
+
+
+@pytest.mark.parametrize("name", ["AWS_KEY", "GH_TOKEN_ENV", "SLACK_TOKEN", "NPM_TOKEN", "PRIVATE_KEY"])
+def test_mask_removes_prefixed_tokens_and_key_blocks(name: str) -> None:
+    """mask() replaces each fake vendor token and the whole private key block with MASK, and counts it."""
+    value = FAKES[name]
+    text, n = redact.mask(f"before\n{value}\nafter")
+    assert n == 1 and value.splitlines()[0] not in text and value.splitlines()[-1] not in text
+    assert text == f"before\n{redact.MASK}\nafter"
+
+
+@pytest.mark.parametrize(
+    "text", ["npm_config_cache=/tmp", "ghp_ is the GitHub prefix", "ASIA PACIFIC", "sk_live_"]
+)
+def test_mask_leaves_ordinary_words(text: str) -> None:
+    """A prefix in ordinary text (no digit in a 12+ character body) is not masked."""
+    assert redact.mask(text) == (text, 0)

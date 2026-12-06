@@ -154,7 +154,6 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 |---|---|---|
 | `npm ci` lockfile mismatch on the pinned sandbox image | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
 | Hostile `.npmrc` ignored once moved aside | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
-| Structured JSON output per provider and model | `docs/SAFETY.md` section 17 | phase 4 |
 | Live agent evals | CLAUDE.md Deviations (owner decision) | owner adds API keys |
 | `guardian doctor` with a non-default Docker context (clean HOME hides `~/.docker`) | `docs/verification/phase-0.md`, doctor review | phase 5 with Docker |
 | Entry-level coverage gaps (unpinned and unread manifest entries) | `docs/SAFETY.md` (Syft facts) | plugins, phases 3 and 6 |
@@ -162,4 +161,6 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 | Python `leaks()` (index URLs with credentials) and Python reachability | `core/base.py` hooks, generic default | Python plugin, phase 6 |
 | Reachability R2 and R3 (advisory function used, called in a handler) | D61; `[score.kinds.vuln.reachability]` r2, r3 unused | an advisory source naming affected functions |
 | npm change rules (suspicious update, install script added) need a base ref | `packages/npm/signals.py`; Task 2 "Change rules" | decided 2026-12-06 (v3.10): built with PR mode (phase 7), the only runs that pass `--base-ref` |
+| `read_package_file` npm agent tool (reads a fetched archive) | DESIGN.md section 5 `agent_tools.py` | Package Inspector, phase 6 |
+| Live agent calls and per-provider JSON behaviour | `docs/SAFETY.md` (structured JSON row); harness asks for plain JSON and validates it | owner adds API keys |
 | Registry metadata calls are sequential (about 950 on goof's first run; cached after) | `core/fetch.py` `registry_json()` | when first-run time matters |

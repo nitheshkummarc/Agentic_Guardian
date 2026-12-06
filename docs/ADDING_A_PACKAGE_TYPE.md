@@ -5,6 +5,7 @@ A package type (ecosystem) is one folder, `guardian/packages/<name>/`, with an `
 ## Contract
 
 - Declare `name` (the folder name), `purl_types`, `manifests` and/or `lockfiles` (file name patterns) and `priority`.
+- Optionally declare `vendor_dirs`: folders of installed third-party packages (npm: `node_modules`). Agent searches skip them, and text read from them never counts as evidence of safety.
 - Never import another plugin. `core/`, `steps/`, `rules/` and `agents/` never import a plugin or name one (`contract/test_no_language_in_core`).
 - Every hook call goes through `pipeline.safe()`: an exception is recorded as a plugin error and the run goes on.
 
@@ -21,6 +22,7 @@ Override only what the ecosystem improves; everything else keeps the generic def
 | `leaks(ctx, paths)` | s3 | none | `Secret` records for credentials in ecosystem config; never the value |
 | `archive_ref(ctx, name, version)` | s3, s5 | `None` | `ArchiveRef`: registry archive URL and published hashes, through `core/fetch.py` |
 | `reachability(ctx, components)` | s4 | `{}` | purl -> `Reachability` (R0 or R1 with import sites and evidence) |
+| `agent_tools(ctx)` | s5 | none | `AgentTool` list: read-only tools for agents; raise `ToolRefused` for bad arguments |
 | `norm_name`, `version_key` | all | lowercase; numeric parts | ecosystem name and version rules |
 
 `Ctx` gives the run, the config, the evidence store, the snapshot path (`src/`), the fetch cache and an optional HTTP transport for tests.

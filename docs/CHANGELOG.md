@@ -1,5 +1,17 @@
 # Design changelog
 
+## v3.11 (6 Dec 2026)
+
+Agent harness (phase 4), decided while building it within DESIGN.md section 7.
+
+| Area | Change |
+|---|---|
+| Agents | `run_agent(spec, task, env)`; the task lists the evidence ids it may cite; tool results become `agent_tool` evidence (section 7) |
+| Agents | Egress scan with `redact.mask()` then Gitleaks stdin, `--ignore-gitleaks-allow`, fail closed (D66) |
+| Agents | Budget semantics per request (D67); replay cache key ignores the random boundary, `.cache/replay/` (D68) |
+| Plugins | `agent_tools(ctx) -> list[AgentTool]`; optional `vendor_dirs` field marks a package's own text (section 6) |
+| Report | s5 opinions shown under each finding as "AI opinion" (R14) |
+
 ## v3.10 (6 Dec 2026)
 
 Owner asked for the open phase 3 items to be decided before phase 4.

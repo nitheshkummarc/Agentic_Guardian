@@ -337,6 +337,66 @@ class S4Result(Model):
     notes: list[str] = []
 
 
+AgentStatus = Literal["ok", "not_run", "masked", "blocked", "invalid", "budget", "failed"]
+
+
+class AgentUsage(Model):
+    """Model requests, tool calls and reported tokens of one agent call."""
+
+    turns: int = 0
+    tool_calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+
+
+class AgentResult(Model):
+    """One agent call (DESIGN.md section 7): status, checked output or None, dropped claims, masked count."""
+
+    agent: str
+    finding: str
+    status: AgentStatus
+    provider: str | None
+    model: str | None
+    # Validated output with the claims that passed the evidence check; None unless ok or masked.
+    data: dict[str, Any] | None = None
+    dropped_claims: list[str] = []
+    refused_tools: list[str] = []
+    masked: int = 0
+    usage: AgentUsage = AgentUsage()
+    # raw/agents/<finding>/<agent>.json, relative to raw/.
+    record: str | None = None
+    note: str | None = None
+
+
+class Opinion(Model):
+    """The AI opinion on one finding: triage, optional challenge and rebuttal, code-decided outcome."""
+
+    finding: str
+    score: float
+    kev: bool | None
+    triage: AgentResult
+    challenge: AgentResult | None = None
+    rebuttal: AgentResult | None = None
+    outcome: Literal["no_opinion", "triaged", "agreed", "disputed"]
+    label: str
+
+    def calls(self) -> list[AgentResult]:
+        """Return the agent calls in order: triage, challenge, rebuttal."""
+        return [r for r in (self.triage, self.challenge, self.rebuttal) if r is not None]
+
+
+class S5Result(Model):
+    """steps/s5.json: agent opinions (advice only, R8), the pinned provider and model, call counts."""
+
+    status: StepStatus
+    provider: str | None
+    model: str | None
+    worst_case: int
+    opinions: list[Opinion] = []
+    counts: dict[str, int] = {}
+    notes: list[str] = []
+
+
 class EvidenceRef(Model):
     """One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing."""
 
@@ -392,6 +452,8 @@ class Report(Model):
     findings: list[Finding]
     secrets: list[SecretFinding] = []
     signals: list[SignalFinding] = []
+    # AI opinions from s5, shown beside the facts, never used by a score (R8, R14).
+    opinions: list[Opinion] = []
     evidence: dict[str, EvidenceRef]
     audit_checked: bool
     # First broken line of audit.jsonl; None when intact or not checked.

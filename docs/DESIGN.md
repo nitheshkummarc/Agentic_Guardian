@@ -1,19 +1,26 @@
-# Supply Guardian: design v3.10
+# Supply Guardian: design v3.11
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0, 1, 2a, 2b and 3 done; phase 4 (agents) next; progress per phase in `docs/verification/`.
+- **Status:** phases 0, 1, 2a, 2b and 3 done; phase 4 (agents) in progress; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
-## What changed from v3.9
+## What changed from v3.10
 
 Earlier changes are in `CHANGELOG.md`.
 
 | Change | Section |
 |---|---|
-| A typosquat must be published after the popular name it resembles: for a public lockfile entry the registry's `time.created` of both names is compared, and a lookalike older than every popular name it resembles is counted (`typosquat_older_name`) and noted, not flagged. An unknown date keeps the signal. Only public names are sent (D63) | 3 (Task 2), 13 D65 |
+| The harness entry point is `run_agent(spec, task, env)`: `env` carries the run context, plugins, the model (None gives `not_run` with the reason) and the stage deadline | 7 |
+| The task document lists the evidence ids the agent may cite (`evidence`: id to kind and ref); every tool result is stored as an `agent_tool` evidence record and starts with its id, so claims can cite what the agent read | 7 |
+| Egress scan (R2): `redact.mask()` first (private key blocks, vendor-prefixed tokens), then Gitleaks stdin mode with our config and `--ignore-gitleaks-allow` on every untrusted text sent (task document, each tool result); the scan failing or a hit surviving masking blocks the call (fail closed) | 7, 13 D66 |
+| Budgets (R10): `max_input_tokens` caps each request (estimated at 4 characters per token, checked before sending); `max_output_tokens` is the per-request output cap and an answer cut by it is `budget`; the repair attempt (R6) counts as a turn | 7, 10, 13 D67 |
+| Replay cache (R12) in `.cache/replay/`, keyed by provider, model, settings and messages with the random boundary blanked, so a replay matches the same request under any boundary | 7, 8, 13 D68 |
+| A package's own text (R7) is any file under a plugin's `vendor_dirs` (npm: `node_modules`, `bower_components`); `PackageType.vendor_dirs` joins the plugin contract as an optional field. A safety conclusion resting only on such evidence is dropped | 6, 7 |
+| `agent_tools(ctx) -> list[AgentTool]`; `AgentTool`, `ToolOut` and `ToolRefused` live in `core/base.py`; npm gives `find_imports` and `find_call_sites` (`read_package_file` arrives with the Package Inspector, phase 6) | 6 |
+| s5 writes `steps/s5.json` (`S5Result`: opinions, provider, model, worst case, call counts); the report shows each opinion under its finding, labelled "AI opinion", with cited evidence, dropped claims and the masked count | 7, 8 |
 
 ## 1. The problem in plain terms
 
@@ -424,7 +431,7 @@ supply-guardian/
 │   ├── rules/                  # docker.py, ci.py, files.py, rules.toml, secret_severity.toml
 │   ├── agents/
 │   │   ├── orchestrator.py     # plain code: eligibility, order, rebuttal round (not an LLM)
-│   │   ├── harness.py          # the single entry point run_agent(spec, task); enforces every agent rule
+│   │   ├── harness.py          # the single entry point run_agent(spec, task, env); enforces every agent rule
 │   │   ├── guards.py           # tool allow-list, path jail, egress scan, call counters, budgets
 │   │   ├── specs.py            # AgentSpec per agent: eligibility, allowed tools, schema, prompt, limits
 │   │   ├── claims.py           # the only evidence-ID and quote checker
@@ -476,7 +483,7 @@ supply-guardian/
 | `leaks(ctx, paths) -> list[Secret]` | s3 | none | ecosystem config with credentials (`kind = secret`) |
 | `archive_ref(ctx, name, version) -> ArchiveRef \| None` | s3, s5 | `None` (fetch not available) | registry archive URL and published hashes for name@version |
 | `reachability(ctx, components) -> dict[purl, Reach]` | s4 | `{}` (every finding unknown) | import and call-site search |
-| `agent_tools` | s5 | none | ecosystem-aware read-only tools |
+| `agent_tools(ctx) -> list[AgentTool]` | s5 | none | ecosystem-aware read-only tools (npm: `find_imports`, `find_call_sites`) |
 | `plan_fix` | s5 | manual plan | edits, overrides |
 | `apply` | s5, s6 | standard Edit kinds through `core/edits.py` | special edits |
 | `refresh_lock` | A2, retries | `not_run` | relock in the sandbox, registry config moved aside, flags recorded |
@@ -484,6 +491,7 @@ supply-guardian/
 
 **Plugin contract:**
 - Declare `name`, `purl_types`, `manifests`, `lockfiles` and `priority`, and expose `PLUGIN`.
+- Optionally declare `vendor_dirs`: folders that hold installed third-party packages (npm: `node_modules`). Agent tools skip them in searches, and text read from them is a package's own text (R7).
 - Never import another plugin.
 - Two plugins with the same priority claiming one file is reported as a conflict.
 
@@ -612,7 +620,14 @@ orchestrator (code): eligible and within caps?  no -> not_run
 status: ok | not_run | masked | blocked | invalid | budget | failed
 ```
 
-`run_agent(spec, task)` is the only way to call a model for agent work. An `AgentSpec` must declare eligibility, tools, schema, prompt and limits.
+`run_agent(spec, task, env)` is the only way to call a model for agent work. An `AgentSpec` must declare eligibility, tools, schema, prompt and safety rule; limits come from `[agents]`.
+
+**Harness details (v3.11):**
+- The user message is one JSON document (knowledge pack, task, the evidence ids it may cite) between two `<<DATA-xxxxxxxxxxxxxxxx>>` lines; the 64-bit boundary is drawn per call and redrawn if the data contains it.
+- Every tool result is masked, capped at 20,000 characters, stored as an `agent_tool` evidence record and handed back with its id. A refused tool call is reported to the model and counted; the call goes on.
+- A claim's quote is matched against the cited record's text with line numbers and whitespace differences removed.
+- Each call writes `raw/agents/<finding>/<agent>[_rebuttal].json` (a repeat takes `-2`, `-3`) with the result and the masked messages, and one `agent_call` audit event.
+- Triage calls, then challenges, then rebuttals each run on up to `parallel` threads; the evidence store, raw records and audit chain are written under one lock.
 
 ### The evaluation harness
 
@@ -648,6 +663,7 @@ runs/<id>/
 ├── db/<date>/     shared vulnerability-database snapshots (OSV offline databases, Grype database), hashed
 ├── intel/<date>/  KEV and EPSS
 ├── fetch/         registry archives by name, version and hash
+├── replay/        agent replay cache: one stored answer per request hash (R12)
 └── uv/            uv package cache (`[tool.uv] cache-dir` in pyproject.toml)
 
 results/<NN>-<module>/          one per module, NN in build order (01-tools, 07-s2-inventory, ...)
@@ -923,8 +939,11 @@ Fixtures: `npm-app`, `python-app`, `python-pyproject-app`, `go-app`, `mixed-app`
 | `steps/test_plugin_steps` | plugin signals, leaks and reachability flow through s3, s4 and s8; a failing hook is recorded per hook and the run finishes |
 
 **Agent tests:**
-- `agents/test_harness_*`: one test per rule R1 to R14, with a scripted fake model.
-- `agents/test_budget`: a large fixture never exceeds the worst-case call count.
+- `agents/test_harness`: R2 to R7 and R10 to R13 with a scripted fake model (planted keys masked and never stored, refused tools, path jail, random boundary, schema repair, claim checks, budgets, local failure, replay, audit events).
+- `agents/test_orchestrator`: R1 (secret and signal findings get zero calls), R9 (a dispute is shown after one rebuttal) and the budget test (calls never exceed `triage_top_n` plus two per challenge).
+- `agents/test_report_ai`: R14 (each opinion labelled "AI opinion" with cited evidence, dropped claims and the masked count).
+- `contract/test_scores_unchanged_by_agents`: R8 (s4 byte-identical with agents on, off and failing; only s5, the report and the CLI read agent output).
+- `core/test_llm`: each provider's request body and answer, keys from the environment or `.env`, errors that never echo the key or body.
 - `agents/eval/`: labelled cases (at least 10 per agent) plus the hold-out set.
 
 ## 12. Build order and definition of done
@@ -1014,6 +1033,9 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D62 | Typosquat reference list | `npm-high-impact` (MIT), fetched once from the npm registry as data, version and date in the file header | Download counts over a candidate list; a hand list | Reproducible, maintained, covers the packages attackers imitate; one allowed host | Popular-but-new names miss the list until it is refreshed | The list is not refreshed for a year |
 | D63 | Integrity check scope and privacy | Every public-registry lockfile entry, metadata cached per name@version under `.cache/fetch/`; a failed query counts as not checked; only public names and versions are sent | Direct dependencies only; opt-in key | Transitive tampering is caught; repeat runs make no calls; private names never leave the machine | First run on a large lockfile makes one call per entry (about 950 for goof) | Registry rate limits, or a bulk metadata endpoint |
 | D64 | Weak integrity hash reporting | One informational signal per lockfile with the count and first names; full list in its evidence | One signal per entry | A sha1-only entry is not a tamper sign; 416 entries in goof would bury real signals | The report lists names only through evidence | Owners ask for per-entry findings |
+| D66 | Egress scan | `redact.mask()` then Gitleaks stdin with our config and `--ignore-gitleaks-allow`; scan failure or a surviving hit blocks the call | Regex masking only; Gitleaks only; continue unmasked when the scanner fails | Same detector as s3; a `gitleaks:allow` comment cannot hide a value from it; fail closed | About 0.4 s per scanned text (one per tool result) | A secret no rule recognises still passes (R2 says so) |
+| D67 | Budget semantics | `max_input_tokens` per request (4 characters per token, checked before sending); `max_output_tokens` per request, a cut answer is `budget`; the repair attempt counts as a turn | Provider-reported tokens only; a total across the call | Checked before anything is sent; no provider tokenizer needed | The estimate is rough | A provider tokenizer is added |
+| D68 | Replay cache key | SHA-256 of provider, model, settings and messages with the boundary blanked, in `.cache/replay/` | Key with the boundary; per-run cache | A replay matches the same request under a new random boundary; shared across runs | A changed prompt or input is a miss (correct: it is a new request) | Prompts change often during eval tuning |
 | D65 | Typosquat age rule | A lookalike is flagged only when the registry's `time.created` does not show it predating every popular name it resembles; unknown dates keep the signal | Hyphen-only exception; allow-list; lower severity | A squat cannot predate its target (2017 `crossenv` after `cross-env`; 2012 `npmconf` before 2017 `npm-conf`); one cached query per name | One extra registry query per lookalike and per popular name it resembles | An attacker reuses an old abandoned name (account takeover is the hijacked-update rule's job) |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 

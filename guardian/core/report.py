@@ -10,9 +10,11 @@ from pydantic import BaseModel
 
 from guardian.core import audit, evidence, workspace
 from guardian.core.models import (
+    AgentResult,
     Edge,
     EvidenceRef,
     Finding,
+    Opinion,
     Priority,
     Report,
     RunMeta,
@@ -20,6 +22,7 @@ from guardian.core.models import (
     S2Result,
     S3Result,
     S4Result,
+    S5Result,
     Score,
     SecretFinding,
     Signal,
@@ -74,7 +77,8 @@ def build(run: workspace.Run) -> Report:
     meta = RunMeta.model_validate_json(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else None
     s1, s2 = _load(run, "s1", S1Result), _load(run, "s2", S2Result)
     s3, s4 = _load(run, "s3", S3Result), _load(run, "s4", S4Result)
-    notes = {"s1": s1, "s2": s2, "s3": s3, "s4": s4}
+    s5 = _load(run, "s5", S5Result)
+    notes = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5}
     steps = [
         StepLine(
             step=n,
@@ -100,6 +104,14 @@ def build(run: workspace.Run) -> Report:
     cited |= {e for s in rules for e in s.evidence}
     cited |= {e for p in scored.values() for f in p.factors for e in f.evidence}
     cited |= {s.evidence for s in (s4.intel if s4 else []) if s.evidence}
+    opinions = s5.opinions if s5 else []
+    cited |= {
+        e
+        for o in opinions
+        for r in o.calls()
+        for c in (r.data or {}).get("claims", [])
+        for e in c["evidence"]
+    }
     store = evidence.Store(run.root / "evidence.jsonl")
     log = run.root / "audit.jsonl"
     return Report(
@@ -109,12 +121,13 @@ def build(run: workspace.Run) -> Report:
         created=meta.created if meta else None,
         tools=meta.tools if meta else {},
         steps=steps,
-        counts={n: r.counts for n, r in (("s2", s2), ("s3", s3), ("s4", s4)) if r is not None},
+        counts={n: r.counts for n, r in (("s2", s2), ("s3", s3), ("s4", s4), ("s5", s5)) if r is not None},
         intel=s4.intel if s4 else [],
         db=s3.db if s3 else None,
         findings=findings,
         secrets=secrets,
         signals=signals,
+        opinions=opinions,
         evidence={e: _evidence(store, e) for e in sorted(cited)},
         audit_checked=log.is_file(),
         audit_broken=audit.verify(log) if log.is_file() else None,
@@ -247,8 +260,61 @@ def _secret(s: SecretFinding, refs: dict[str, EvidenceRef]) -> str:
     )
 
 
-def _finding(f: Finding, refs: dict[str, EvidenceRef]) -> str:
-    """Return one finding's section."""
+def _agent_block(title: str, r: AgentResult | None, refs: dict[str, EvidenceRef]) -> str:
+    """Return one agent's part of an AI opinion: status, conclusion, claims with evidence links, counts."""
+    if r is None:
+        return ""
+    head = f"<h5>{escape(title)}: {escape(r.status)}</h5>"
+    if r.data is None:
+        return head + f'<p class="muted">No output used{": " + escape(r.note) if r.note else ""}.</p>'
+    d = r.data
+    lines = []
+    for key in ("affected", "verdict"):
+        if key in d:
+            lines.append(f"<p>{escape(key)}: <strong>{escape(str(d[key]))}</strong></p>")
+    if d.get("impact"):
+        lines.append(f"<p>Impact: {escape(d['impact'])}</p>")
+    for key, label in (("conditions", "Conditions"), ("missing_checks", "Checks still missing")):
+        if d.get(key):
+            lines.append(f"<p>{label}: {escape('; '.join(d[key]))}</p>")
+    claims = "".join(
+        f"<li>{escape(c['text'])} "
+        + escape(" ".join(c["evidence"]))
+        + (f" <code>{escape(c['quote'])}</code>" if c.get("quote") else "")
+        + "</li>"
+        for c in d.get("claims", [])
+    )
+    if claims:
+        ids = sorted({e for c in d.get("claims", []) for e in c["evidence"]})
+        lines.append(f"<ul>{claims}</ul><p>Cited evidence:</p><ul>{_evidence_items(ids, refs)}</ul>")
+    lines.append(
+        f'<p class="muted">{len(r.dropped_claims)} claims dropped by the evidence check; '
+        f"{r.masked} values masked before AI analysis.</p>"
+    )
+    return head + "".join(lines)
+
+
+def _opinion(o: Opinion | None, refs: dict[str, EvidenceRef]) -> str:
+    """Return a finding's AI opinion block (R14), or nothing when no agent looked at it."""
+    if o is None:
+        return ""
+    parts = "".join(
+        _agent_block(t, r, refs)
+        for t, r in (
+            ("Triage Analyst", o.triage),
+            ("Challenger", o.challenge),
+            ("Triage Analyst rebuttal", o.rebuttal),
+        )
+    )
+    return (
+        f'<div class="ai"><h4>AI opinion: {escape(o.label)}</h4>'
+        '<p class="muted">Advice from a language model, checked against the evidence by code. '
+        f"It never changes the score.</p>{parts}</div>"
+    )
+
+
+def _finding(f: Finding, refs: dict[str, EvidenceRef], o: Opinion | None = None) -> str:
+    """Return one finding's section, with its AI opinion when there is one."""
     v, p = f.vuln, f.priority
     fid = v.id
     head, factors = _score_head(fid, p), _factors(p)
@@ -278,7 +344,22 @@ def _finding(f: Finding, refs: dict[str, EvidenceRef]) -> str:
         f"<dt>Also known as</dt><dd>{', '.join(_advisory_link(a) for a in v.aliases) or 'none'}</dd>"
         f"<dt>Fixed in</dt><dd>{escape(', '.join(v.fixed_in) or 'no fixed version listed')}</dd>"
         f"<dt>Files</dt><dd>{escape(', '.join(v.locations) or 'unknown')}</dd></dl>"
-        f"{cvss}{factors}<h4>Evidence</h4><ul>{_evidence_items(ids, refs)}</ul></section>"
+        f"{cvss}{factors}<h4>Evidence</h4><ul>{_evidence_items(ids, refs)}</ul>{_opinion(o, refs)}</section>"
+    )
+
+
+def _ai_part(r: Report) -> str:
+    """Return the AI summary line: how many findings got an opinion, by which model, values masked."""
+    calls = [c for o in r.opinions for c in o.calls()]
+    if not calls:
+        return "<p>AI opinion: none. No agent ran in this run (see step s5).</p>"
+    models = ", ".join(sorted({f"{c.provider} {c.model}" for c in calls}))
+    masked = sum(c.masked for c in calls)
+    dropped = sum(len(c.dropped_claims) for c in calls)
+    return (
+        f"<p>AI opinion on {_k('len.s5.opinions', len(r.opinions))} findings from {escape(models)}: "
+        f"advice shown beside the facts, never used in a score. {dropped} claims dropped by the evidence "
+        f"check. {masked} values masked before AI analysis.</p>"
     )
 
 
@@ -302,6 +383,7 @@ a{color:inherit;text-decoration:underline}a:focus-visible{outline:3px solid #1a7
 td a{display:inline-block;min-height:44px;padding:10px 0}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dd{margin:0;overflow-wrap:anywhere}
 .cvss-row.chosen{font-weight:600}
+.ai{border-left:4px solid var(--muted);padding-left:12px;margin-top:12px}
 @media (max-width:600px){dl{grid-template-columns:1fr}dt{font-weight:600}}
 @media (prefers-reduced-motion:reduce){*{transition:none;animation:none}}
 """
@@ -429,6 +511,7 @@ def render(r: Report) -> str:
         else "No vulnerability database used."
     )
     tools = ", ".join(f"{escape(k)} {escape(v)}" for k, v in sorted(r.tools.items()))
+    opinion = {o.finding: o for o in r.opinions}
     body = (
         f'<h1>Supply Guardian report</h1><p class="meta">Target {escape(r.target)}'
         f"{' at ' + escape(r.commit) if r.commit else ''}. Run {escape(r.run)}"
@@ -436,7 +519,7 @@ def render(r: Report) -> str:
         f"Tools: {tools}. {db}</p>"
         '<h2>Steps</h2><div class="scroll"><table><tr><th>Step</th><th>Status</th><th>Notes</th></tr>'
         f"{steps}</table></div>"
-        f"<p>AI opinion: none. No agent ran in this run.</p>"
+        f"{_ai_part(r)}"
         f'<h2>Counts</h2><div class="scroll"><table><tr><th>Step</th><th>What</th><th>Count</th></tr>{counts}'
         f"<tr><td>s3</td><td>findings listed below</td><td>{_k('len.s3.vulns', len(r.findings))}</td></tr>"
         "</table></div>"
@@ -446,7 +529,7 @@ def render(r: Report) -> str:
         '<div class="scroll"><table>'
         "<tr><th>Finding</th><th>Band and score</th>"
         f"<th>Package</th><th>Advisory</th><th>KEV</th><th>Fixed in</th></tr>{rows}</table></div>"
-        f"{''.join(_finding(f, r.evidence) for f in r.findings)}"
+        f"{''.join(_finding(f, r.evidence, opinion.get(f.vuln.id)) for f in r.findings)}"
         f"{_secrets_part(r)}{_signals_part(r)}"
         f"<h2>Integrity</h2><p>{audit_line}</p>"
     )

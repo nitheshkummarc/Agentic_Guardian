@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from guardian.core import config, evidence, plugins, workspace
+from guardian.core.base import ToolRefused
 from guardian.core.context import Ctx
 from guardian.core.models import S2Result
 from guardian.packages.npm import build_files, inventory, leaks, reachability, registry, signals
@@ -541,3 +542,35 @@ def test_syft_edges_from_lockfile_packages_are_replaced(tmp_path: Path) -> None:
     pairs = {(e.src, e.dst) for e in res.edges}
     assert (wrong.src, wrong.dst) not in pairs and (other.src, other.dst) in pairs
     assert res.counts["syft_edges_replaced"] >= 1
+
+
+# Agent tools
+
+
+def test_agent_tools_find_imports_and_call_sites(tmp_path: Path) -> None:
+    """find_imports lists import lines; find_call_sites follows require, named and namespace imports."""
+    (tmp_path / "a.js").write_text(
+        "const _ = require('lodash');\n_.merge(a, req.body);\nlodash.merge(b);\n", encoding="utf-8"
+    )
+    (tmp_path / "b.mjs").write_text(
+        "import { merge as m, pick } from 'lodash';\nm(x);\npick(y);\nmerge(z);\n", encoding="utf-8"
+    )
+    (tmp_path / "c.js").write_text("const p = require('lodash'); p.pick(q);\n", encoding="utf-8")
+    (tmp_path / "d.mjs").write_text("import * as lo from 'lodash';\nlo.merge(w);\n", encoding="utf-8")
+    (tmp_path / "node_modules" / "lodash").mkdir(parents=True)
+    (tmp_path / "node_modules" / "lodash" / "x.js").write_text(
+        "const _ = require('lodash'); _.merge()\n", encoding="utf-8"
+    )
+    ctx = Ctx(None, CFG, evidence.Store(tmp_path / "ev.jsonl"), tmp_path)  # type: ignore[arg-type]
+    tools = {t.name: t for t in NPM.agent_tools(ctx)}
+    assert tools["find_imports"].run(ctx, {"package": "lodash"}).text == "a.js:1\nb.mjs:1\nc.js:1\nd.mjs:1"
+    calls = tools["find_call_sites"].run(ctx, {"package": "lodash"}).text.splitlines()
+    assert calls == [
+        "a.js:2: _.merge(a, req.body);",
+        "b.mjs:2: m(x);",
+        "b.mjs:3: pick(y);",
+        "c.js:1: const p = require('lodash'); p.pick(q);",
+        "d.mjs:2: lo.merge(w);",
+    ]
+    with pytest.raises(ToolRefused):
+        tools["find_imports"].run(ctx, {"package": "../etc"})

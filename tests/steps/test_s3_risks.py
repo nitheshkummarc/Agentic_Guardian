@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from guardian.core import binaries, dbcache, evidence, proc, workspace
-from guardian.core.models import Component, S2Result, S3Result, S4Result, S8Result, Score
+from guardian.core.models import Component, S2Result, S3Result, S4Result, S5Result, S8Result, Score
 from guardian.steps import s2_inventory, s3_risks
 from tests.core.test_dbcache import make_snap
 from tests.fixtures import build
@@ -470,6 +470,12 @@ def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyP
     )
     monkeypatch.setattr(cli.s4_prioritise, "prioritise", lambda run, cfg, registry: S4Result(status="ok"))
     monkeypatch.setattr(cli.s8_report, "report", lambda r: S8Result(status="ok", files=["report.html"]))
+    monkeypatch.setattr(cli.s5_investigate, "default_model", lambda cfg: (None, "agents not run: no key"))
+    monkeypatch.setattr(
+        cli.s5_investigate,
+        "investigate",
+        lambda *a: S5Result(status="not_run", provider=None, model=None, worst_case=0),
+    )
     monkeypatch.setattr(cli.config, "load", lambda path: {"plugins": {"enabled": ["*"], "disabled": []}})
     assert cli.main(["run", "x", "--consent-by", "T"]) == 1
     assert called == [(run, reg)]  # s3 gets the loaded plugins

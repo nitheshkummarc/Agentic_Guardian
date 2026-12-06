@@ -27,7 +27,8 @@ Pinned versions: syft 1.57.2, grype 0.122.1, osv-scanner 2.7.1, gitleaks 8.30.1 
 | npm registry `dist.integrity` / `dist.shasum`; PyPI JSON API hashes | see "Registry hashes" below | registry.npmjs.org, pypi.org, 2026-11-27 |
 | VulnBump cases: which are public, licence | see "VulnBump" below | snyk.io, github.com, 2026-11-27 |
 | Model provider terms for code in prompts (Groq, Gemini, DeepSeek) | see "Model providers" below | provider pages, 2026-11-27 |
-| Structured JSON output per provider and pinned model | not yet: phase 4, with each provider's eval run (DESIGN.md section 17) | open, phase 4 |
+| Structured JSON output per provider and pinned model | not run: needs API keys (owner decision 2026-11-27, live evals skipped). The harness asks for plain JSON text and validates it with the same schema gate for every provider (R6), so no provider JSON mode is relied on | open, live evals |
+| Gitleaks stdin mode for the agent egress scan (R2) | `gitleaks stdin --config ours -r - -f json` reports each hit with `Secret`, `RuleID`, line and columns and `File` empty; one fake AWS key and one fake GitHub token found in 91 bytes in about 0.4 s. A `gitleaks:allow` comment on the line hides a generic API key unless `--ignore-gitleaks-allow` is passed (checked both ways); the egress scan always passes it. `Secret` is read in memory to mask the text and never stored | gitleaks 8.30.1, 2026-12-06 |
 
 ## Registry hashes
 

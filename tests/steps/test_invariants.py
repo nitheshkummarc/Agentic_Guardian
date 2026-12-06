@@ -1,4 +1,4 @@
-"""Stage checks after each step on every fixture (testing.md): s1, s2, s3, s4, s8."""
+"""Stage checks after each step on every fixture (testing.md): s1, s2, s3, s4, s5, s8."""
 
 import json
 from datetime import date
@@ -9,8 +9,9 @@ from urllib.parse import unquote
 import pytest
 
 from guardian.core import config, dbcache, evidence, identity, plugins, workspace
-from guardian.core.models import S1Result, S2Result, S3Result, S4Result
-from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise, s8_report
+from guardian.core.models import S1Result, S2Result, S3Result, S4Result, S5Result
+from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise, s5_investigate, s8_report
+from tests.agents.conftest import Scripted, cite_first
 from tests.core.test_intel import FakeFeeds
 from tests.fixtures import build
 from tests.steps.test_s3_risks import NO_SOURCE, _expected_groups
@@ -52,6 +53,7 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
                 transport=FakeFeeds().transport(),
                 intel_root=base / "intel",
             )
+            s5_investigate.investigate(run, config.load(), reg, Scripted(cite_first))
         s8_report.report(run)
         out[name] = run.root
     return out
@@ -158,6 +160,32 @@ def test_s4_invariants(runs: dict[str, Path], name: str) -> None:
         assert src.status == "ok" and src.evidence is not None
         rec = store.get(src.evidence)
         assert rec["data"]["sha256"] == evidence.sha256(root / rec["ref"]), rec["ref"]
+
+
+@pytest.mark.parametrize("name", build.NAMES)
+def test_s5_invariants(runs: dict[str, Path], name: str) -> None:
+    """s5: only vulnerabilities get agents; kept claims cite allowed evidence; calls in the worst case."""
+    root = runs[name]
+    if not (root / "steps" / "s5.json").is_file():
+        pytest.skip("no cached database snapshot: s3 to s5 did not run")
+    res = S5Result.model_validate_json((root / "steps" / "s5.json").read_text(encoding="utf-8"))
+    s3 = S3Result.model_validate_json((root / "steps" / "s3.json").read_text(encoding="utf-8"))
+    s4 = S4Result.model_validate_json((root / "steps" / "s4.json").read_text(encoding="utf-8"))
+    vulns = {v.id: v for v in s3.vulns}
+    owned = {
+        p.finding: set(vulns[p.finding].evidence) | {e for f in p.factors for e in f.evidence}
+        for p in s4.priorities
+        if p.finding in vulns
+    }
+    store = evidence.Store(root / "evidence.jsonl")
+    assert res.status == "ok" and res.counts["calls"] <= res.worst_case
+    assert len(res.opinions) == min(len(vulns), config.load()["agents"]["triage_top_n"])
+    for o in res.opinions:
+        assert o.finding in vulns  # never a secret (K) or signal (S) finding
+        for r in o.calls():
+            for c in (r.data or {}).get("claims", []):
+                for e in c["evidence"]:
+                    assert e in owned[o.finding] or store.get(e)["kind"] == "agent_tool", (o.finding, e)
 
 
 @pytest.mark.parametrize("name", build.NAMES)

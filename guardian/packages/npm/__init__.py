@@ -3,7 +3,7 @@
 from typing import ClassVar
 
 from guardian.core import evidence
-from guardian.core.base import BuildTarget, FileKind, PackageType
+from guardian.core.base import AgentTool, BuildTarget, FileKind, PackageType
 from guardian.core.context import Ctx
 from guardian.core.models import (
     ArchiveRef,
@@ -15,7 +15,16 @@ from guardian.core.models import (
     Secret,
     Signal,
 )
-from guardian.packages.npm import build_files, detect, inventory, leaks, reachability, registry, signals
+from guardian.packages.npm import (
+    agent_tools,
+    build_files,
+    detect,
+    inventory,
+    leaks,
+    reachability,
+    registry,
+    signals,
+)
 
 
 class Npm(PackageType):
@@ -26,6 +35,7 @@ class Npm(PackageType):
     manifests: ClassVar[tuple[str, ...]] = ("package.json",)
     lockfiles: ClassVar[tuple[str, ...]] = ("npm-shrinkwrap.json", "package-lock.json")
     priority: ClassVar[int] = 10
+    vendor_dirs: ClassVar[tuple[str, ...]] = ("node_modules", "bower_components")
 
     def kind_of(self, rel_path: str) -> FileKind | None:
         """Route package.json and lockfiles, except installed copies under node_modules."""
@@ -79,6 +89,10 @@ class Npm(PackageType):
                 if e.key == f"node_modules/{e.name}" and not e.link:
                     top.setdefault(e.name, set()).add(e.version)
         return reachability.reachability(ctx, components, top)
+
+    def agent_tools(self, ctx: Ctx) -> list[AgentTool]:
+        """find_imports and find_call_sites over the app's own source files."""
+        return agent_tools.agent_tools()
 
 
 PLUGIN = Npm()
