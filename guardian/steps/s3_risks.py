@@ -8,9 +8,26 @@ from datetime import UTC, date, datetime
 from pathlib import Path, PurePath
 from typing import Any, Literal
 
-from guardian.core import binaries, dbcache, evidence, gitops, identity, pipeline, proc, scanners, workspace
+import httpx
+
+from guardian.core import (
+    binaries,
+    context,
+    dbcache,
+    evidence,
+    gitops,
+    identity,
+    pipeline,
+    plugins,
+    proc,
+    scanners,
+    workspace,
+)
+from guardian.core.context import Ctx
 from guardian.core.models import (
     Component,
+    PluginError,
+    PluginSignals,
     S1Result,
     S2Result,
     S3Result,
@@ -335,14 +352,25 @@ def _keep(
     return scan, None
 
 
-def risks(run: workspace.Run, cfg: dict[str, Any], today: date | None = None) -> S3Result:
-    """Run s3: vulnerabilities on the snapshot, leaks in files and history; write steps/s3.json."""
+def risks(
+    run: workspace.Run,
+    cfg: dict[str, Any],
+    today: date | None = None,
+    registry: plugins.Registry | None = None,
+    transport: httpx.BaseTransport | None = None,
+    fetch_root: Path | None = None,
+) -> S3Result:
+    """Run s3: vulnerabilities, leaks in files and history, rule and plugin signals; write steps/s3.json."""
     store = evidence.Store(run.root / "evidence.jsonl")
+    reg = registry or plugins.Registry()
+    ctx = Ctx(run, cfg, store, run.root / "src", fetch_root or context.FETCH_ROOT, transport)
     res = _vulnerabilities(run, cfg, store, today)
     leak_status, secrets, leak_scans, leak_notes = leaks(run, cfg, store)
+    if leak_status != "not_run":
+        secrets = _plugin_leaks(ctx, reg, secrets, res.plugin_errors)
     res.secrets, res.scans, res.notes = secrets, res.scans + leak_scans, res.notes + leak_notes
     res.counts.update(secret_counts(secrets))
-    res.signals, signal_notes = signals(run, store)
+    res.signals, signal_notes = signals(run, store, reg, ctx, res)
     res.notes += signal_notes
     res.counts["signals"] = len(res.signals)
     # Leaks switched off by config do not change the status; a leak scan that ran does.
@@ -568,13 +596,31 @@ def _secrets(
 RULES = tomllib.loads((workspace.ROOT / "guardian" / "rules" / "rules.toml").read_text(encoding="utf-8"))
 
 
-def signals(run: workspace.Run, store: evidence.Store) -> tuple[list[Signal], list[str]]:
-    """Run rules/docker.py and rules/ci.py over the Dockerfiles and workflows at HEAD."""
+def signals(
+    run: workspace.Run,
+    store: evidence.Store,
+    registry: plugins.Registry | None = None,
+    ctx: Ctx | None = None,
+    res: S3Result | None = None,
+) -> tuple[list[Signal], list[str]]:
+    """Run the Dockerfile and CI rules and each plugin's build-file and package signals at HEAD."""
     src = run.root / "src"
     if not src.is_dir():
         return [], ["signals not checked: no snapshot"]
-    out = []
+    out: list[Signal] = []
+    notes: list[str] = []
     for p, text in _head_files(src)[1].items():
+        if ctx is not None and registry is not None and res is not None:
+            target: Literal["ci", "container"] | None = (
+                "container" if files.is_dockerfile(p) else "ci" if files.WORKFLOW.fullmatch(p) else None
+            )
+            for name, plugin in sorted(registry.plugins.items()) if target else []:
+                none: list[Signal] = []
+                found, err = pipeline.safe(
+                    name, "build_file_signals", plugin.build_file_signals, ctx, p, text, target, default=none
+                )
+                out += found
+                res.plugin_errors += [err] if err else []
         for h in docker.hits(p, text) + ci.hits(p, text):
             rule = RULES["rules"][h.rule]
             excerpt = {"rule": h.rule, "file": h.file, "line": h.line, "detail": h.detail}
@@ -588,13 +634,44 @@ def signals(run: workspace.Run, store: evidence.Store) -> tuple[list[Signal], li
                     detail=h.detail,
                     target=rule["target"],
                     pattern=rule["pattern"],
+                    severity=rule["severity"],
                     evidence=[store.add("signal_match", f"src/{h.file}", excerpt)],
                 )
             )
-    out.sort(key=lambda s: (s.file, s.line, s.rule))
+    if ctx is not None and registry is not None and res is not None:
+        comps = run.read_step("s2", S2Result).components if (run.root / "steps" / "s2.json").is_file() else []
+        for name, plugin in sorted(registry.plugins.items()):
+            mine = [c for c in comps if c.type in plugin.purl_types]
+            got, err = pipeline.safe(name, "signals", plugin.signals, ctx, mine, default=PluginSignals())
+            out += got.signals
+            notes += got.notes
+            res.counts.update(got.counts)
+            res.plugin_errors += [err] if err else []
+    out.sort(key=lambda s: (s.file, s.line, s.rule, s.detail))
     for i, s in enumerate(out, 1):
         s.id = f"S{i:04d}"
-    return out, []
+    return out, notes
+
+
+def _plugin_leaks(
+    ctx: Ctx, registry: plugins.Registry, secrets: list[Secret], errors: list[PluginError]
+) -> list[Secret]:
+    """Add each plugin's ecosystem-config secrets at HEAD; a place another tool reported stays one secret."""
+    if not registry.plugins:
+        return secrets
+    paths = _head_files(ctx.snapshot)[0]
+    seen = {(s.file, s.line) for s in secrets}
+    merged = list(secrets)
+    for name, plugin in sorted(registry.plugins.items()):
+        nothing: list[Secret] = []
+        found, err = pipeline.safe(name, "leaks", plugin.leaks, ctx, paths, default=nothing)
+        errors += [err] if err else []
+        merged += [k for k in found if (k.file, k.line) not in seen]
+        seen |= {(k.file, k.line) for k in found}
+    merged.sort(key=lambda s: (s.file, s.line or 0, s.rule))
+    for i, s in enumerate(merged, 1):
+        s.id = f"K{i:04d}"
+    return merged
 
 
 def _head_files(src: Path) -> tuple[list[str], dict[str, str]]:

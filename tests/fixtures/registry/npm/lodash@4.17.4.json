@@ -1,0 +1,41 @@
+{
+  "_from": ".",
+  "_id": "lodash@4.17.4",
+  "_nodeVersion": "7.2.1",
+  "_npmVersion": "2.15.11",
+  "_shasum": "78203a4d1c328ae1d86dca6460e369b57f4055ae",
+  "bugs": {
+    "url": "https://github.com/lodash/lodash/issues"
+  },
+  "description": "Lodash modular utilities.",
+  "directories": {},
+  "dist": {
+    "integrity": "sha512-6X37Sq9KCpLSXEh8uM12AKYlviHPNNk4RxiGBn4cmKGJinbXBneWIV7iE/nXkM928O7ytHcHb6+X6Svl0f4hXg==",
+    "shasum": "78203a4d1c328ae1d86dca6460e369b57f4055ae",
+    "signatures": [
+      {
+        "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA",
+        "sig": "MEUCIQCd5Wybp8d4FBD3p5WJ48vMIylw+fL9JH7z7uY/GZqWugIgCCmD5egZCtg9S9LY78zf/xEuygRZq/qhEskB59nvB9k="
+      }
+    ],
+    "tarball": "https://registry.npmjs.org/lodash/-/lodash-4.17.4.tgz"
+  },
+  "homepage": "https://lodash.com/",
+  "icon": "https://lodash.com/icon.svg",
+  "keywords": [
+    "modules",
+    "stdlib",
+    "util"
+  ],
+  "license": "MIT",
+  "main": "lodash.js",
+  "name": "lodash",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lodash/lodash.git"
+  },
+  "scripts": {
+    "test": "echo \"See https://travis-ci.org/lodash/lodash-cli for testing details.\""
+  },
+  "version": "4.17.4"
+}

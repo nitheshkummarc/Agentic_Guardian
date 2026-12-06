@@ -1,21 +1,23 @@
-# Supply Guardian: design v3.8
+# Supply Guardian: design v3.9
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0, 1, 2a and 2b done; phase 3 (npm plugin) next; progress per phase in `docs/verification/`.
+- **Status:** phases 0, 1, 2a, 2b and 3 done; phase 4 (agents) next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 
-## What changed from v3.7
+## What changed from v3.8
 
 Earlier changes are in `CHANGELOG.md`.
 
 | Change | Section |
 |---|---|
-| Secret kind values the design left open, chosen by the owner: severity labels at the vuln midpoints (`[score.kinds.secret.label_severity]`); exploitability is the prior 0.6, graded unknown, because live verification is off (D7); fix availability 1.0, heuristic (rotation is always possible, manual plan) | 3 (Task 3), 10, 13 D60 |
-| A history cap (`max_history_commits`) leaves secrets added in older commits unscanned although they are still at HEAD; a capped scan also runs the HEAD-only scan. Gitleaks 8.30.1 decodes by default (`--max-decode-depth` 5), so encoded secrets are found | 3 (Task 2b) |
-| `contract/test_secret_never_stored` covers every file Guardian writes under `runs/<id>/`; `src/` and `base/` are the analysed copies themselves | 3 (Task 2b), 11 |
+| Reachability in v1 is R0 and R1 only: no advisory source names the affected function for npm (goof: 0 of 317 OSV records), so R2 and R3 are never assigned; their config values stay for a later source | 3 (Task 3), 13 D61 |
+| `packages/npm/data/popular.txt` comes from the MIT `npm-high-impact` package, fetched once from the npm registry as data and never run; its version and date head the file | 6, 13 D62 |
+| The integrity check queries the registry for every lockfile entry from the public registry, cached per name and version under `.cache/fetch/`; a failed query is `not_run` for that entry, never clean. Privacy: only a public package's name and version are sent; the project's own name, workspace members, entries resolved elsewhere and scopes mapped to a private registry are never queried and are recorded as not checked | 3 (Task 4 registry trust), 9, 13 D63 |
+| "Weak integrity hash" is one informational signal per lockfile with the count and the first names; the full list is in its evidence record | 3 (Task 4 registry trust), 13 D64 |
+| Plugin hooks take their final signatures (section 6 table); `inventory` returns components, edges and gaps, so a plugin adds the root edges Syft misses (B-028); package signals carry the purl and lockfile line | 6, 8 |
 
 ---|---|
 | s4 `vuln` values the design left open, chosen by the owner: label severity at the midpoint of its CVSS 3.1 range; exposure dev 0.3, production 0.8, production and internet-facing 1.0; confidence is the weight of factors not graded unknown; a scanner-chosen version caps version-dependent grades at inferred and is marked unconfirmed; EPSS is the highest across a finding's CVEs; below `low` is band `info` | 3 (Task 3), 10, 13 D59 |
@@ -174,7 +176,7 @@ Every factor is a value from 0 to 1 with a grade: verified, heuristic, inferred 
 - **Formula:** `30 severity + 25 exploitability + 20 reachability + 15 exposure + 10 fix_availability`.
 - **Severity:** the chosen CVSS base score over 10 (D57), graded verified; the publisher's label when no tool gives a score, graded heuristic, valued at the midpoint of its CVSS 3.1 range (`[score.kinds.vuln.label_severity]`: critical 0.95, high 0.8, medium 0.55, low 0.2); the prior when neither exists. All scores stay on the finding with their CVSS version and vector.
 - **Exploitability:** KEV (a hard fact, 1.0) and EPSS (a probability, the highest across the finding's CVEs), both graded verified. Both are keyed by CVE: an advisory with no CVE, a CVE EPSS has no score for, or a feed that is off or failed is unknown (prior, lower confidence), never 0.
-- **Reachability:** a level from the plugin's import and call-site search, graded heuristic (`[score.kinds.vuln.reachability]`): R1 the package is imported 0.5; R2 the function the advisory names is used 0.8; R3 that function is called inside a request handler with user input 1.0; R0 no app file imports the package 0.1, only for a direct dependency and never for a KEV-listed finding. A transitive package with no import, an ecosystem without a plugin, or no search keeps the prior, graded unknown.
+- **Reachability:** a level from the plugin's import and call-site search, graded heuristic (`[score.kinds.vuln.reachability]`): R1 the package is imported 0.5; R2 the function the advisory names is used 0.8; R3 that function is called inside a request handler with user input 1.0; R0 no app file imports the package 0.1, only for a direct dependency and never for a KEV-listed finding. A transitive package with no import, an ecosystem without a plugin, or no search keeps the prior, graded unknown. **v1 assigns R0 and R1 only** (D61): no advisory source names the affected function for npm, so R2 and R3 wait for one.
 - **Exposure:** from the inventory's dev flag (`[score.kinds.vuln.exposure]`): dev-only 0.3; production 0.8; production plus `internet_facing` 1.0; unknown uses its prior.
 - **Confidence:** the sum of the weights of factors not graded unknown (0 to 100), shown next to every score, so each unknown factor lowers it (D59).
 - **Version chosen by the scanner** (`version_source = "scanner"`, no installed version matched): the finding is possible, never confirmed. Severity, exploitability and fix availability depend on the version, so their grade is at most inferred and they do not count toward confidence (the installed version is unknown); s4 and the report mark the finding unconfirmed (D59).
@@ -210,7 +212,7 @@ Every factor is a value from 0 to 1 with a grade: verified, heuristic, inferred 
 - **Exposure:**
   - CI: 1.0, because the runner holds credentials.
   - Container: 0.6.
-  - Package: from production or dev.
+  - Package: production 0.8 or dev 0.3 (`[score.kinds.signal.exposure]` `package_prod`, `package_dev`); unknown uses the prior.
 - **Fix availability:** 1.0 when pinning, removing or restricting is possible.
 
 **Trade-offs:**
@@ -271,7 +273,9 @@ Every factor is a value from 0 to 1 with a grade: verified, heuristic, inferred 
 - **Integrity comparison:**
   - Lockfile against registry uses the same algorithm, the strongest both sides have.
   - A mismatch is a signal finding: "lockfile integrity differs from the registry".
-  - A lockfile entry with only a sha1 hash is an informational finding "weak integrity hash", not a tamper finding.
+  - A lockfile entry with only a sha1 hash is an informational finding "weak integrity hash", not a tamper finding: one per lockfile with the count and the first names, the full list in its evidence record (D64).
+  - Every lockfile entry from the public registry is checked; registry metadata is cached per name and version under `.cache/fetch/`, so a repeat run makes no calls. A failed query leaves that entry not checked (counted), never clean (D63).
+  - **Privacy (D63):** a query sends only a public package's name and version. The project's own name, workspace members, entries with no `resolved` URL or resolved from anywhere but the configured registry, and scopes an `.npmrc` or `private_registries` maps to another registry are never queried; they are counted as not checked.
 - **Check in phase 0:** a planted hostile `.npmrc` is ignored once moved aside.
 
 **Trade-offs:**
@@ -479,14 +483,14 @@ supply-guardian/
 
 | Hook | Step | Generic default | What a plugin adds |
 |---|---|---|---|
-| `claims`, `detect` | s1 | match filename patterns | monorepos, workspaces, nested manifests |
-| `inventory` | s2 | Syft components and edges of this purl type | direct/dev, lockfile lines, transitive edges |
+| `kind_of(rel_path)` (claims, detect) | s1 | match filename patterns | monorepos, workspaces, nested manifests; skip installed copies (npm: `node_modules/`) |
+| `inventory(ctx, components) -> PluginInventory` | s2 | Syft components of this purl type, unchanged | direct/dev, lockfile lines, bundled origin; edges and coverage gaps added to Syft's |
 | `norm_name`, `version_key` | all | lowercase; compare numeric parts (heuristic) | PEP 503 names, PEP 440 or semver order |
-| `signals` | s3 | none | typosquat, install scripts, suspicious update, integrity mismatch |
-| `build_file_signals` | s3 | none | install-command checks in Dockerfiles and CI |
-| `leaks` | s3 | none | ecosystem config with credentials (`kind = secret`) |
-| `archive_ref` | s3, s5 | none (fetch not available) | registry archive URL and published hashes for name@version |
-| `reachability` | s4 | unknown (`None`) | import and call-site search |
+| `signals(ctx, components) -> list[Signal]` | s3 | none | typosquat, install scripts, suspicious update, non-registry source, integrity mismatch (target `package`, with purl and lockfile line) |
+| `build_file_signals(ctx, path, text) -> list[Signal]` | s3 | none | install-command checks in Dockerfiles and CI |
+| `leaks(ctx, paths) -> list[Secret]` | s3 | none | ecosystem config with credentials (`kind = secret`) |
+| `archive_ref(ctx, name, version) -> ArchiveRef \| None` | s3, s5 | `None` (fetch not available) | registry archive URL and published hashes for name@version |
+| `reachability(ctx, components) -> dict[purl, Reach]` | s4 | `{}` (every finding unknown) | import and call-site search |
 | `agent_tools` | s5 | none | ecosystem-aware read-only tools |
 | `plan_fix` | s5 | manual plan | edits, overrides |
 | `apply` | s5, s6 | standard Edit kinds through `core/edits.py` | special edits |
@@ -685,6 +689,7 @@ results/<NN>-<module>/          one per module, NN in build order (01-tools, 07-
   - Scanners run with their network features off except database downloads: OSV-Scanner `--no-resolve` (D58).
   - The one exception to "no cross-host redirects" is an explicit per-call redirect map (D55), used only by `scripts/setup_tools.py` for GitHub release assets; every downloaded binary is still checked against its SHA-256 in `tools.lock`.
   - Archives come only from the configured registry, checked against its published hashes. The lockfile's `resolved` URL is never fetched.
+  - Registry queries carry only a public package's name and version; names that could identify the analysed project or a private registry are never sent (D63).
 - **Secrets:**
   - The Gitleaks report is read from stdout and reduced to allow-listed fields.
   - Values are never stored, logged, put in a PR or shown.
@@ -824,6 +829,8 @@ package_dev = 0.3
 [score.kinds.signal.exposure]
 ci = 1.0
 container = 0.6
+package_prod = 0.8
+package_dev = 0.3
 
 [score.kinds.signal.priors]
 severity = 0.5
@@ -900,6 +907,7 @@ draft = true
 |---|---|
 | `core/test_gitleaks_wrapper` | only allow-listed fields are kept; the report never touches disk; a shallow clone is reported as "history not scanned" |
 | `core/test_fetch` | never executes anything; never requests a lockfile `resolved` URL; compares the same hash algorithm; sha1-only gives "weak integrity hash" |
+| `core/test_dbcache` (download guard) | no test downloads a scanner database or reaches the network (`tests/conftest.py`, B-036) |
 | `core/test_http` | refuses non-allow-listed hosts and cross-host redirects; enforces the size cap |
 | `core/test_sandbox_cmd` | the docker command carries every hardening flag and no socket mount |
 | `core/` (others) | allow-list, safe unzip, purl and name rules, audit chain, claim checker |
@@ -921,6 +929,13 @@ draft = true
 Fixtures: `npm-app`, `python-app`, `python-pyproject-app`, `go-app`, `mixed-app`, `maven-app`, `unknown-lang`, `planted-secrets`, `hostile-config`.
 
 **Advisory known answers:** Grype, OSV-Scanner and deps.dev all draw on the GitHub Advisory Database and NVD, so agreement between them proves matching and parsing, not that an advisory is true. `tests/expected/ghsa-checked.toml` holds advisories read from their GHSA pages before the tools ran (severity, CVSS version, score and vector, fix, CVE); `steps/test_s3_risks` checks the findings against it.
+
+**Plugin tests:**
+
+| Test | Proves |
+|---|---|
+| `packages/npm/test_npm` | direct/dev, lock lines and edges equal `tests/expected/npm-app.toml` (manifest vs lockfile root as two paths); typosquat, install script, non-registry source, integrity mismatch and weak hash on npm-app; only public names are sent to the registry (D63); `.npmrc` tokens found and never stored; import search levels R0 and R1 |
+| `steps/test_plugin_steps` | plugin signals, leaks and reachability flow through s3, s4 and s8; a failing hook is recorded per hook and the run finishes |
 
 **Agent tests:**
 - `agents/test_harness_*`: one test per rule R1 to R14, with a scripted fake model.
@@ -1010,6 +1025,10 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D58 | OSV-Scanner network and code execution | `--no-resolve --no-call-analysis all` on every run | Defaults (resolution and Go call analysis on) | Resolution queries deps.dev and registries at scan time, so results depend on the day and the network, not the snapshot (D20), and deps.dev is opt-in (D4); call analysis builds the analysed code on the host | Manifest-only ecosystems lose OSV-Scanner's transitive packages (hostile-config: certifi, idna, urllib3; maven-app: log4j-api) | A plugin or the D4 path supplies transitive data, labelled |
 | D59 | Unknowns and unconfirmed versions in s4 | Confidence = weight of factors not graded unknown (0 to 100); a scanner-chosen version caps version-dependent grades at inferred, leaves them out of confidence and is marked unconfirmed; label severity at CVSS 3.1 range midpoints; vuln exposure dev 0.3, production 0.8, production and internet-facing 1.0 | Grade-weighted confidence; a Medium cap for scanner-chosen versions; range bounds for labels | Plain and checkable: a reader can add the weights; the formula stays one formula; midpoints neither over- nor under-rank a label; exposure values mirror the signal kind's package values | A heuristic factor does not lower confidence; a scanner-chosen finding can still rank High | Labelled outcomes allow calibration |
 | D60 | Secret kind values | Severity labels at the vuln midpoints; exploitability the prior 0.6, unknown; fix availability 1.0, heuristic | Exploitability 1.0 or per rule type; numbers in the map | Live verification is off (D7), so whether a token still works is unknown, and unknown lowers confidence; one label scale for all kinds | Every secret's confidence is at most 80 | Verification becomes possible without sending the secret out |
+| D61 | Reachability levels in v1 | R0 and R1 from import search; R2 and R3 never assigned | Hand-curated advisory function lists; no reachability | No advisory source names the affected npm function (goof: 0 of 317 OSV records); an import is a fact the code can show | Imported packages all rank R1, whether or not the vulnerable function is used | An advisory source with affected functions for the ecosystem |
+| D62 | Typosquat reference list | `npm-high-impact` (MIT), fetched once from the npm registry as data, version and date in the file header | Download counts over a candidate list; a hand list | Reproducible, maintained, covers the packages attackers imitate; one allowed host | Popular-but-new names miss the list until it is refreshed | The list is not refreshed for a year |
+| D63 | Integrity check scope and privacy | Every public-registry lockfile entry, metadata cached per name@version under `.cache/fetch/`; a failed query counts as not checked; only public names and versions are sent | Direct dependencies only; opt-in key | Transitive tampering is caught; repeat runs make no calls; private names never leave the machine | First run on a large lockfile makes one call per entry (about 950 for goof) | Registry rate limits, or a bulk metadata endpoint |
+| D64 | Weak integrity hash reporting | One informational signal per lockfile with the count and first names; full list in its evidence | One signal per entry | A sha1-only entry is not a tamper sign; 416 entries in goof would bury real signals | The report lists names only through evidence | Owners ask for per-entry findings |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

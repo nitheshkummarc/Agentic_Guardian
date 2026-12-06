@@ -94,7 +94,8 @@ def test_cdx_file_components_are_counted_and_filtered() -> None:
     """CycloneDX file components (no purl) are counted and never become components."""
     cdx = json.loads((SYFT / "npm-app.cdx.json").read_text(encoding="utf-8"))
     counts = s2_inventory.cdx_counts(cdx)
-    assert counts == {"cdx_components": 7, "cdx_file_components": 1}
+    # syft 1.57.2 npm-app.cdx.json: root, 6 lockfile packages, package-lock.json as a file component.
+    assert counts == {"cdx_components": 8, "cdx_file_components": 1}
 
 
 def test_s2_on_a_fixture_writes_raw_once_and_evidence(tmp_path: Path) -> None:

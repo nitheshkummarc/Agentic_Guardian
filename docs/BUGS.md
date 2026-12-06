@@ -58,6 +58,10 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-032 | fixed | 2b | leaks | The s4 stage check still expected one priority per vulnerability only |
 | B-033 | fixed | 2b | signals | The digest check for base images could not be told apart from the tag parser |
 | B-034 | fixed | 2b | signals | A made-up credential in a test tripped the repo's own leak scan |
+| B-035 | fixed | 3 | npm plugin | package.json routed to the npm plugin was reported as a coverage gap |
+| B-036 | fixed | 3 | npm plugin | A step test downloaded a 3.5 GB Grype database: tests blocked httpx only |
+| B-037 | fixed | 3 | npm plugin | Syft links a dependency name to every installed version: 1,580 goof edges the lockfile does not support |
+| B-038 | fixed | 3 | npm plugin | The B-034 entry quoted its made-up header, so the leak scan flagged BUGS.md |
 
 ## Entries
 
@@ -483,10 +487,57 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Status: fixed (2026-11-27)
 - Found: 2026-11-27, phase 2b, module signals
 - Found by: full module check (Gitleaks over the files to commit: 1 finding, `curl-auth-header`)
-- Symptom: `tests/rules/test_signals.py` line 99 held `curl -H "Authorization: token SECRETVALUE" ...` to prove a signal never copies the command line; Gitleaks reports it as a leaked credential.
+- Symptom: `tests/rules/test_signals.py` line 99 held a curl command with an Authorization header and a made-up token to prove a signal never copies the command line; Gitleaks reports it as a leaked credential.
 - Root cause: the test text in `test_signal_details_never_copy_the_command_line` used a credential shape where any marker would do.
 - Fix: the marker sits in the URL (`?key=MARKER123`); the test still proves the line is never copied.
 - Why this fix: committed files must scan clean, so a real leak is never hidden among test noise; no allow-list entry was added.
 - Regression test: the module check's Gitleaks pass over the files to commit (0); the line-copy mutation still fails the test.
 - Prevention: test strings that stand in for secrets use markers, not credential shapes.
 
+## B-035: package.json routed to the npm plugin was reported as a coverage gap
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 3, module npm plugin
+- Found by: test_edges_equal_known_answers_including_the_dev_root_edge
+- Symptom: s2 on npm-app with the npm plugin gave `Gap(path='package.json', reason='no component found in this file')`; expected no gaps.
+- Root cause: `steps/s2_inventory.py` `_gaps()` counts a routed manifest as covered only when a component lists it in `locations`; Syft and `packages/npm/inventory.py` `build()` listed only `package-lock.json`, although every direct dependency is declared in `package.json`.
+- Fix: `inventory.build()` adds the sibling `package.json` (`Lock.manifest`, set by `read_locks()`) to the locations of the root and each direct component (`_declared()`).
+- Why this fix: the location is a fact (the dependency is declared there); silencing `_gaps()` for manifests would hide real gaps for manifests with no lockfile.
+- Regression test: test_edges_equal_known_answers_including_the_dev_root_edge (`res.gaps == []`), test_direct_and_dev_equal_known_answers (package.json in locations exactly for direct components).
+- Prevention: plugin inventory tests assert the s2 gap list on their fixture.
+
+## B-036: A step test downloaded a 3.5 GB Grype database: tests blocked httpx only
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 3, module npm plugin
+- Found by: manual run (test session ran for minutes; `.cache/db/2026-12-06/` appeared)
+- Symptom: `tests/steps/test_plugin_steps.py` ran `s3_risks.risks()` with the default config (`db_max_age_days = 1`); the 2026-11-27 snapshot was stale, so `dbcache.current()` ran `grype db update` and fetched a new database.
+- Root cause: `tests/conftest.py` blocked only httpx; scanner database downloads run in the Grype and OSV-Scanner binaries through `core/proc.py`. The new snapshot then became the newest, so tests no longer scanned with the snapshot the known answers were checked on.
+- Fix: a session-scoped autouse guard in `tests/conftest.py` (a function-scoped one missed module-scoped fixtures, which then fetched an OSV PyPI database) refuses `grype db update` and `--download-offline-databases` at `proc.run()` for every test and fixture and pins `dbcache.select()` on the workspace cache to `TEST_SNAPSHOT` (2026-11-27); temp roots keep the real selection. The plugin step tests allow any snapshot age, as `scan_config()` does.
+- Why this fix: one autouse guard covers every present and future test; the per-test config alone would leave the next forgetful test downloading again.
+- Regression test: test_db_downloads_are_blocked_in_tests (tests/core/test_dbcache.py).
+- Prevention: testing.md "tests never call the network" now enforced for scanner downloads too.
+
+## B-037: Syft links a dependency name to every installed version: 1,580 goof edges the lockfile does not support
+
+- Status: fixed (2026-12-06)
+- Found: 2026-12-06, phase 3, module npm plugin
+- Found by: manual run (two-path edge check, Syft vs lockfile, on goof run 20261206T122653Z-583e)
+- Symptom: 3,213 Syft npm edges vs 1,649 lockfile edges; 1,580 only in Syft, e.g. `@snyk/composer-lockfile-parser@1.2.0 -> lodash@4.17.4`, `@4.17.10` and `@4.17.21`, although it requires `^4.17.13` and ships its own nested lodash. Syft gives 721 (package, dependency name) pairs more than one version.
+- Root cause: Syft 1.57.2's npm lock cataloger joins a dependency by name to every package of that name instead of resolving the nearest `node_modules`; `steps/s2_inventory.py` kept every Syft edge, so the union carried the wrong ones into report paths.
+- Fix: `PluginInventory.authoritative` lists purls a plugin parsed from a lockfile (`packages/npm/inventory.py` `build()`); `s2_inventory.inventory()` drops Syft's outgoing edges from them and counts them (`syft_edges_replaced`).
+- Why this fix: the lockfile records the install layout Node resolves from, so its edges are exact; Syft edges stay for everything no plugin parsed (other ecosystems, yarn and pnpm).
+- Regression test: test_syft_edges_from_lockfile_packages_are_replaced (tests/packages/npm/test_npm.py).
+- Prevention: two-path edge comparison recorded in the module check; SAFETY.md notes the Syft behaviour.
+
+## B-038: The B-034 entry quoted its made-up header, so the leak scan flagged BUGS.md
+
+- Status: fixed (2026-12-06); the placeholder stays in commit `2c5f428` (made-up value, no history rewrite)
+- Found: 2026-12-06, phase 3, module npm plugin
+- Found by: full module check (Gitleaks over history and the files to commit: 1 `curl-auth-header` each, `docs/BUGS.md`)
+- Symptom: the B-034 symptom line quoted the curl command with its placeholder token.
+- Root cause: the B-034 entry in `docs/BUGS.md` copied the test text it described instead of naming it.
+- Fix: the entry describes the header without quoting it.
+- Why this fix: bug entries name a credential shape, they never reproduce one; the value was a placeholder, so history is left as it is.
+- Regression test: the module check's Gitleaks pass over the files to commit (0 after the fix).
+- Prevention: same rule as B-034, now for docs: describe secret shapes, never write them out.

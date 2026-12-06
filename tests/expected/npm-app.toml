@@ -1,7 +1,8 @@
-# Known answers for the npm-app fixture: an npm project with a lockfile, a transitive edge and a dev dependency.
+# Known answers for the npm-app fixture: an npm project with a lockfile, a transitive edge, a dev dependency
+# and planted signals (synthetic typosquat with an install script from an .invalid host, tampered and sha1-only integrity).
 # Every value names its source; nothing here comes from Supply Guardian code.
 fixture = "npm-app"
-checked = "2026-11-27"
+checked = "2026-12-06"
 
 [[manifests]]
 path = "package.json"
@@ -31,6 +32,12 @@ source = "npm-app/package.json devDependencies"
 
 [[edges]]
 from = "pkg:npm/npm-app@1.0.0"
+to = "pkg:npm/lodahs@1.0.0"
+dev = false
+source = "npm-app/package.json dependencies (known malicious name, never fetched)"
+
+[[edges]]
+from = "pkg:npm/npm-app@1.0.0"
 to = "pkg:npm/lodash@4.17.4"
 dev = false
 source = "npm-app/package.json dependencies"
@@ -45,41 +52,93 @@ source = "npm-app/package.json dependencies"
 purl = "pkg:npm/debug@2.6.8"
 direct = true
 dev = false
-lock_line = 19
-source = "npm-app/package-lock.json line 19 (packages[node_modules/debug]); package.json dependencies"
+lock_line = 20
+source = "npm-app/package-lock.json line 20 (packages[node_modules/debug]); package.json dependencies"
 
 [[components]]
 purl = "pkg:npm/is-number@7.0.0"
 direct = true
 dev = true
-lock_line = 27
-source = "npm-app/package-lock.json line 27 (packages[node_modules/is-number]); package.json devDependencies"
+lock_line = 28
+source = "npm-app/package-lock.json line 28 (packages[node_modules/is-number]); package.json devDependencies"
+
+[[components]]
+purl = "pkg:npm/lodahs@1.0.0"
+direct = true
+dev = false
+lock_line = 34
+source = "npm-app/package-lock.json line 34 (packages[node_modules/lodahs]); package.json dependencies; known malicious name, only named here"
 
 [[components]]
 purl = "pkg:npm/lodash@4.17.4"
 direct = true
 dev = false
-lock_line = 33
-source = "npm-app/package-lock.json line 33 (packages[node_modules/lodash]); package.json dependencies"
+lock_line = 40
+source = "npm-app/package-lock.json line 40 (packages[node_modules/lodash]); package.json dependencies"
 
 [[components]]
 purl = "pkg:npm/minimist@1.2.0"
 direct = true
 dev = false
-lock_line = 38
-source = "npm-app/package-lock.json line 38 (packages[node_modules/minimist]); package.json dependencies"
+lock_line = 45
+source = "npm-app/package-lock.json line 45 (packages[node_modules/minimist]); package.json dependencies"
 
 [[components]]
 purl = "pkg:npm/ms@2.0.0"
 direct = false
 dev = false
-lock_line = 43
-source = "npm-app/package-lock.json line 43 (packages[node_modules/ms]); transitive only"
+lock_line = 50
+source = "npm-app/package-lock.json line 50 (packages[node_modules/ms]); transitive only"
 
 [[edges]]
 from = "pkg:npm/debug@2.6.8"
 to = "pkg:npm/ms@2.0.0"
 source = "npm-app/package-lock.json packages[node_modules/debug].dependencies"
+
+# Package signals the npm plugin must raise (DESIGN.md section 12, phase 3 done-when).
+[[signals]]
+rule = "npm-typosquat"
+purl = "pkg:npm/lodahs@1.0.0"
+line = 34
+source = "planted: lodahs is one adjacent swap from lodash, which is in packages/npm/data/popular.txt (npm-high-impact 1.13.0)"
+
+[[signals]]
+rule = "npm-install-script"
+purl = "pkg:npm/lodahs@1.0.0"
+line = 34
+source = "planted: npm-app/package-lock.json line 38 hasInstallScript true"
+
+[[signals]]
+rule = "npm-non-registry-source"
+purl = "pkg:npm/lodahs@1.0.0"
+line = 34
+source = "planted: npm-app/package-lock.json line 36 resolved on registry.example.invalid"
+
+[[signals]]
+rule = "npm-integrity-mismatch"
+purl = "pkg:npm/ms@2.0.0"
+line = 50
+source = "planted: lockfile line 53 sha512 differs from registry.npmjs.org ms/2.0.0 dist.integrity (tests/fixtures/registry/npm/ms@2.0.0.json)"
+
+[[signals]]
+rule = "npm-weak-integrity"
+line = 0
+packages = ["is-number"]
+source = "planted: lockfile line 31 sha1-only integrity equal to registry.npmjs.org is-number/7.0.0 dist.shasum (tests/fixtures/registry/npm/is-number@7.0.0.json)"
+
+# Integrity verdicts per entry against the recorded registry answers.
+[integrity]
+match = ["debug", "lodash", "minimist"]
+weak = ["is-number"]
+mismatch = ["ms"]
+skipped_source = ["lodahs"]
+source = "tests/fixtures/registry/npm/*.json dist.integrity and dist.shasum, recorded 2026-12-06"
+
+# Import sites in npm-app/index.js (lines 1 and 2).
+[reachability]
+R1 = ["pkg:npm/debug@2.6.8", "pkg:npm/lodash@4.17.4"]
+R0 = ["pkg:npm/is-number@7.0.0", "pkg:npm/lodahs@1.0.0", "pkg:npm/minimist@1.2.0"]
+source = "npm-app/index.js line 1 require('lodash'), line 2 require('debug'); package.json direct dependencies"
 
 [[vulns]]
 purl = "pkg:npm/debug@2.6.8"
@@ -158,3 +217,17 @@ purl = "pkg:npm/minimist@1.2.0"
 id = "GHSA-xvch-5gv4-984h"
 aliases = ["CVE-2021-44906"]
 source = "https://osv.dev/vulnerability/GHSA-xvch-5gv4-984h (OSV API query for minimist 1.2.0, 2026-11-27)"
+
+# lodahs is a real, removed malicious npm package; the fixture only names it (resolved on an .invalid host, never fetched).
+[[vulns]]
+purl = "pkg:npm/lodahs@1.0.0"
+id = "GHSA-hm6q-r2jc-cpqh"
+aliases = ["CVE-2019-19771"]
+source = "https://osv.dev/vulnerability/GHSA-hm6q-r2jc-cpqh (OSV API query for lodahs 1.0.0, 2026-12-06)"
+
+[[vulns]]
+purl = "pkg:npm/lodahs@1.0.0"
+id = "MAL-2025-25502"
+aliases = []
+only = "osv-scanner"
+source = "https://osv.dev/vulnerability/MAL-2025-25502 (OSV API query for lodahs 1.0.0, 2026-12-06); OpenSSF malicious-packages, not in Grype's database"

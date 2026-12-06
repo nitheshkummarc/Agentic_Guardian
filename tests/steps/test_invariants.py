@@ -120,7 +120,7 @@ def test_s3_invariants(runs: dict[str, Path], name: str) -> None:
 
 @pytest.mark.parametrize("name", [n for n in build.NAMES if n not in NO_SOURCE])
 def test_s3_live_findings_match_known_answers(runs: dict[str, Path], name: str) -> None:
-    """Live s3: inventory findings equal the expected advisory groups, all from both scanners."""
+    """Live s3: inventory findings equal the expected groups, from both scanners unless OSV-only."""
     root = runs[name]
     if not (root / "steps" / "s3.json").is_file():
         pytest.skip("no cached database snapshot: run scripts/probe_tools.py db")
@@ -129,7 +129,10 @@ def test_s3_live_findings_match_known_answers(runs: dict[str, Path], name: str) 
     found = [v for v in res.vulns if v.version_source == "inventory"]
     assert {v.purl for v in found} == set(groups)
     assert len(found) == sum(len(g) for g in groups.values())
-    assert all(v.found_by == ["grype", "osv-scanner"] for v in found)
+    only = {v["id"] for v in build.expected(name).get("vulns", []) if v.get("only") == "osv-scanner"}
+    assert all(
+        v.found_by == (["osv-scanner"] if v.advisory in only else ["grype", "osv-scanner"]) for v in found
+    )
 
 
 @pytest.mark.parametrize("name", build.NAMES)

@@ -73,12 +73,13 @@ def _expected_groups(name: str) -> dict[str, list[set[str]]]:
 
 @pytest.mark.parametrize("name", [n for n in build.NAMES if n not in NO_SOURCE])
 def test_every_expected_advisory_is_one_finding_from_both_scanners(name: str) -> None:
-    """Each expected advisory is exactly one finding on its component, reported by both scanners."""
+    """Each expected advisory is one finding on its component, from both scanners unless OSV-only."""
     vulns = _vulns(name)
     for v in build.expected(name).get("vulns", []):
         hits = [f for f in vulns if f.purl == v["purl"] and v["id"] in {f.advisory, *f.aliases}]
         assert len(hits) == 1, v["id"]
-        assert hits[0].found_by == BOTH and hits[0].version_source == "inventory", v["id"]
+        want = ["osv-scanner"] if v.get("only") == "osv-scanner" else BOTH
+        assert hits[0].found_by == want and hits[0].version_source == "inventory", v["id"]
 
 
 @pytest.mark.parametrize("name", [n for n in build.NAMES if n not in NO_SOURCE])
@@ -137,7 +138,9 @@ def test_one_sided_finding_stays_visible(drop: str) -> None:
     vulns = s3_risks.merge(recs, _components("npm-app"))
     f = next(v for v in vulns if v.advisory == target)
     assert f.found_by == [t for t in BOTH if t != drop]
-    assert s3_risks.counts(vulns)["only_grype" if drop == "osv-scanner" else "only_osv"] == 1
+    # npm-app.toml: MAL-2025-25502 is OSV-only already.
+    base = {"grype": 1, "osv-scanner": 0}[drop]
+    assert s3_risks.counts(vulns)["only_grype" if drop == "osv-scanner" else "only_osv"] == base + 1
 
 
 def test_same_advisory_on_two_components_stays_two_findings() -> None:
@@ -345,7 +348,8 @@ def test_risks_merges_records_and_records_the_snapshot(setup: dict[str, Any]) ->
     """Both scanners ok: findings merged, snapshot hashes in raw/db_versions.json, raw output byte-equal."""
     run = setup["run"]
     res = s3_risks.risks(run, S3_CFG)
-    assert res.status == "ok" and res.counts["vulns"] == 13 and res.counts["both"] == 13
+    # npm-app.toml: 15 advisories, 14 from both scanners (MAL-2025-25502 is OSV-only).
+    assert res.status == "ok" and res.counts["vulns"] == 15 and res.counts["both"] == 14
     assert res.db == dbcache.versions(setup["snap"])
     assert S3Result.model_validate_json((run.root / "steps" / "s3.json").read_text(encoding="utf-8")) == res
     recorded = (run.root / "raw" / "db_versions.json").read_text(encoding="utf-8")
@@ -384,7 +388,7 @@ def test_missing_osv_database_is_fetched_then_rescanned(setup: dict[str, Any]) -
     res = s3_risks.risks(setup["run"], S3_CFG)
     assert setup["calls"]["fill"] == [setup["snap"]]
     assert [c[2] for c in setup["calls"]["osv"]] == [False, False]
-    assert res.status == "ok" and res.counts["both"] == 13
+    assert res.status == "ok" and res.counts["both"] == 14
     assert any("EcoB" in n for n in res.notes)
 
 
@@ -457,15 +461,18 @@ def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyP
     called: list[object] = []
     monkeypatch.setattr(cli.s1_intake, "intake", lambda *a, **k: (run, s1))
     monkeypatch.setattr(cli.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
-    monkeypatch.setattr(cli.plugins, "discover", lambda **k: None)
+    reg = object()
+    monkeypatch.setattr(cli.plugins, "discover", lambda **k: reg)
     monkeypatch.setattr(
-        cli.s3_risks, "risks", lambda run, cfg: (called.append(run), S3Result(status="inconclusive"))[1]
+        cli.s3_risks,
+        "risks",
+        lambda run, cfg, registry: (called.append((run, registry)), S3Result(status="inconclusive"))[1],
     )
-    monkeypatch.setattr(cli.s4_prioritise, "prioritise", lambda run, cfg: S4Result(status="ok"))
+    monkeypatch.setattr(cli.s4_prioritise, "prioritise", lambda run, cfg, registry: S4Result(status="ok"))
     monkeypatch.setattr(cli.s8_report, "report", lambda r: S8Result(status="ok", files=["report.html"]))
     monkeypatch.setattr(cli.config, "load", lambda path: {"plugins": {"enabled": ["*"], "disabled": []}})
     assert cli.main(["run", "x", "--consent-by", "T"]) == 1
-    assert called == [run]
+    assert called == [(run, reg)]  # s3 gets the loaded plugins
 
 
 def _ghsa_checked() -> list[dict[str, Any]]:

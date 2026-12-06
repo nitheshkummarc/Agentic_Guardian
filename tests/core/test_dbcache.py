@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from guardian.core import dbcache, proc
+from guardian.core import dbcache, proc, scanners, workspace
 from guardian.core.models import DbVersions
 
 TODAY = date(2026, 11, 27)
@@ -153,3 +153,21 @@ def test_fill_osv_raises_when_the_download_fails(tmp_path: Path, monkeypatch: py
     )
     with pytest.raises(dbcache.DbError):
         dbcache.fill_osv(snap, tmp_path / "src")
+
+
+def test_db_downloads_are_blocked_in_tests(tmp_path: Path) -> None:
+    """tests/conftest.py refuses scanner database downloads: a stale temp cache gives DbError (B-036)."""
+    with pytest.raises(dbcache.DbError, match="blocked in tests"):
+        dbcache.current(tmp_path / "db", date(2026, 12, 6), 1, tmp_path / "runs")
+    assert not (tmp_path / "db" / "2026-12-06" / "grype").exists()
+    assert scanners.osv(tmp_path, tmp_path, download=True).stderr == "database download blocked in tests"
+
+
+def test_tests_scan_with_the_pinned_snapshot() -> None:
+    """On the workspace cache, tests select the snapshot the known answers were checked on (B-036)."""
+    from tests.conftest import TEST_SNAPSHOT
+
+    root = workspace.cache_dir("db")
+    if not (root / TEST_SNAPSHOT).is_dir():
+        pytest.skip("no cached database snapshot")
+    assert dbcache.select(root, date(2030, 1, 1), 36500) == root / TEST_SNAPSHOT

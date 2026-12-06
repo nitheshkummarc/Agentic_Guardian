@@ -1,5 +1,18 @@
 # Design changelog
 
+## v3.9 (6 Dec 2026)
+
+Owner answers at the start of phase 3 (npm plugin).
+
+| Area | Change |
+|---|---|
+| Scoring | Reachability R0 and R1 only in v1; R2 and R3 wait for an advisory source naming functions (Task 3, D61) |
+| Scoring | Package signal exposure production 0.8, dev 0.3, `[score.kinds.signal.exposure]` (Task 3, section 10) |
+| Detection | Typosquat list from `npm-high-impact`, fetched once as data (D62) |
+| Registry trust | Integrity check on every public-registry entry, cached under `.cache/fetch/`; only public names and versions sent (Task 4, section 9, D63) |
+| Registry trust | "Weak integrity hash" is one signal per lockfile (D64) |
+| Plugins | Hook signatures fixed in section 6; `inventory` returns components, edges and gaps; package signals carry purl and lockfile line (sections 6, 8) |
+
 ## v3.8 (27 Nov 2026)
 
 Owner answers and probe findings at the start of phase 2b (leaks module).

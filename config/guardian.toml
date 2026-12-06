@@ -110,6 +110,8 @@ package_dev = 0.3
 [score.kinds.signal.exposure]
 ci = 1.0
 container = 0.6
+package_prod = 0.8
+package_dev = 0.3
 
 [score.kinds.signal.priors]
 severity = 0.5

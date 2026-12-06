@@ -6,7 +6,7 @@ from typing import Any
 
 from guardian.core import binaries, evidence, identity, pipeline, plugins, scanners, workspace
 from guardian.core.context import Ctx
-from guardian.core.models import Component, Edge, Gap, PluginError, S1Result, S2Result
+from guardian.core.models import Component, Edge, Gap, PluginError, PluginInventory, S1Result, S2Result
 
 
 @dataclass
@@ -90,15 +90,24 @@ def inventory(run: workspace.Run, cfg: dict[str, Any], registry: plugins.Registr
     }
     parsed = parse_syft(json.loads(json_out.read_text(encoding="utf-8")), raw["syft.json"])
     counts = {**parsed.counts, **cdx_counts(json.loads(cdx_out.read_text(encoding="utf-8")))}
-    components, errors = _refine(Ctx(run, cfg, store, run.root / "src"), registry, parsed.components)
+    refined, errors = _refine(Ctx(run, cfg, store, run.root / "src"), registry, parsed.components)
+    owned = set(refined.authoritative)
+    kept = [e for e in parsed.edges if e.src not in owned]
+    edges = merge_edges(kept + refined.edges)
+    counts.update(
+        plugin_edges=len(refined.edges),
+        syft_edges_replaced=len(parsed.edges) - len(kept),
+        all_edges=len(edges),
+        plugin_gaps=len(refined.gaps),
+    )
     out = S2Result(
         status="ok",
-        components=components,
-        edges=parsed.edges,
+        components=refined.components,
+        edges=edges,
         counts=counts,
         raw=raw,
         plugin_errors=errors,
-        gaps=_gaps(s1, components),
+        gaps=_gaps(s1, refined.components) + refined.gaps,
     )
     if not registry.plugins:
         out.notes.append("direct and dev unknown: no plugin refines Syft's inventory")
@@ -107,18 +116,35 @@ def inventory(run: workspace.Run, cfg: dict[str, Any], registry: plugins.Registr
 
 def _refine(
     ctx: Ctx, registry: plugins.Registry, components: list[Component]
-) -> tuple[list[Component], list[PluginError]]:
-    """Let each plugin refine the components of its purl types; a failing hook keeps Syft's components."""
+) -> tuple[PluginInventory, list[PluginError]]:
+    """Let each plugin refine its purl types and add edges and gaps; a failing hook keeps Syft's list."""
     errors = []
+    edges: list[Edge] = []
+    gaps: list[Gap] = []
+    owned: list[str] = []
     for name, plugin in sorted(registry.plugins.items()):
         # Called even when Syft found none: an ecosystem Syft does not know adds its own (B-018).
         mine = [c for c in components if c.type in plugin.purl_types]
-        refined, err = pipeline.safe(name, "inventory", plugin.inventory, ctx, mine, default=mine)
+        got, err = pipeline.safe(
+            name, "inventory", plugin.inventory, ctx, mine, default=PluginInventory(components=mine)
+        )
         if err is not None:
             errors.append(err)
         others = [c for c in components if c.type not in plugin.purl_types]
-        components = sorted(others + list(refined), key=lambda c: c.purl)
-    return components, errors
+        components = sorted(others + list(got.components), key=lambda c: c.purl)
+        known = {c.purl for c in components}
+        edges += [e for e in got.edges if e.src in known and e.dst in known]
+        gaps += got.gaps
+        owned += got.authoritative
+    return PluginInventory(components=components, edges=edges, gaps=gaps, authoritative=owned), errors
+
+
+def merge_edges(edges: list[Edge]) -> list[Edge]:
+    """One edge per (src, dst); source lists every tool or plugin that reported it ("npm,syft")."""
+    by_pair: dict[tuple[str, str], set[str]] = {}
+    for e in edges:
+        by_pair.setdefault((e.src, e.dst), set()).update(e.source.split(","))
+    return [Edge(src=s, dst=d, source=",".join(sorted(src))) for (s, d), src in sorted(by_pair.items())]
 
 
 def _gaps(s1: S1Result, components: list[Component]) -> list[Gap]:

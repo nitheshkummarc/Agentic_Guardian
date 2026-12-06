@@ -1,0 +1,41 @@
+# Base values, patterns and thresholds for npm signal rules (Task 3 kind signal); config may override under [plugin_settings.npm].
+
+[rules.npm-typosquat]
+title = "name is close to a popular package"
+severity = 0.7
+pattern = "attack_pattern"
+
+[rules.npm-install-script]
+title = "package runs an install script"
+severity = 0.4
+pattern = "attack_pattern"
+
+[rules.npm-non-registry-source]
+title = "package resolved from outside the configured registry"
+severity = 0.5
+pattern = "attack_pattern"
+
+[rules.npm-integrity-mismatch]
+title = "lockfile integrity differs from the registry"
+severity = 0.9
+pattern = "attack_pattern"
+
+[rules.npm-weak-integrity]
+title = "weak integrity hash (sha1 only)"
+severity = 0.1
+pattern = "hygiene"
+
+[rules.npm-install-not-ci]
+title = "npm install instead of npm ci"
+severity = 0.3
+pattern = "hygiene"
+
+[typosquat]
+# Names shorter than min_length are not compared (ms, qs, ws differ by one letter and are all real).
+min_length = 4
+# Names shorter than this use distance 1; longer names use [plugin_settings.npm] typosquat_distance.
+long_name = 8
+
+[leaks]
+# .npmrc keys that hold a credential; a ${VAR} value is a reference, not a secret.
+keys = ["_authToken", "_auth", "_password"]

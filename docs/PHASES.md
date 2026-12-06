@@ -2,7 +2,7 @@
 
 How the build is run: one phase per working session. Each phase starts from the prompt below in a new session, works module by module on `main` (`.claude/rules/workflow.md`), and ends with its "done when" checks (DESIGN.md section 12) and a status update here.
 
-## Status (2026-11-27)
+## Status (2026-12-06)
 
 | Phase | Build | Status | Record |
 |---|---|---|---|
@@ -10,7 +10,7 @@ How the build is run: one phase per working session. Each phase starts from the 
 | 1 | core, s1 intake, s2 inventory, contract tests | done | `docs/verification/phase-1.md`, results 05 to 08 |
 | 2a | s3 vulnerabilities on the DB snapshot, s4 `vuln` kind, intel, s8 report | done (2026-11-27) | `docs/verification/phase-2a.md`, results 09, 10, 11 |
 | 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | done (2026-12-06) | `docs/verification/phase-2b.md`, results 12, 13 |
-| 3 | npm plugin | planned | |
+| 3 | npm plugin | done (2026-12-06) | `docs/verification/phase-3.md`, result 14 |
 | 4 | agent harness, Triage Analyst, Challenger | planned | |
 | 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | planned (needs Docker) | |
 | 6 | Python plugin, Package Inspector, Upgrade Reviewer | planned | |
@@ -157,10 +157,9 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 | Structured JSON output per provider and model | `docs/SAFETY.md` section 17 | phase 4 |
 | Live agent evals | CLAUDE.md Deviations (owner decision) | owner adds API keys |
 | `guardian doctor` with a non-default Docker context (clean HOME hides `~/.docker`) | `docs/verification/phase-0.md`, doctor review | phase 5 with Docker |
-| `test_every_package` skipped (no plugin folders) | `tests/contract/test_plugin_runs.py` | phase 3 |
 | Entry-level coverage gaps (unpinned and unread manifest entries) | `docs/SAFETY.md` (Syft facts) | plugins, phases 3 and 6 |
 | `shortcut:` intel day folders in `.cache/intel/` are never pruned (about 2 MB a day) | `guardian/core/intel.py` `kev()` | when runs are scheduled |
-| Report paths start at dev-only or orphan packages (no root edge from Syft) | `guardian/core/report.py` `paths()`, B-028 | npm plugin edges, phase 3 |
-| Install-command signal (`npm install` instead of `npm ci` in Dockerfiles and CI; mixed-app Dockerfile line 5) | plugin `build_file_signals` hook, design rule 1 | npm plugin, phase 3 |
-| Plugin `leaks()` hook (npm `.npmrc` tokens, Python index URLs with credentials) | DESIGN.md Task 2b "Other places"; no hook in `core/base.py` yet | npm plugin, phase 3 |
-| Reachability and exposure use their priors for every finding (no import search, no dev flag) | `guardian/steps/s4_prioritise.py` `score_vuln()` (`imported`, `Component.dev`) | npm plugin, phase 3 |
+| Python `leaks()` (index URLs with credentials) and Python reachability | `core/base.py` hooks, generic default | Python plugin, phase 6 |
+| Reachability R2 and R3 (advisory function used, called in a handler) | D61; `[score.kinds.vuln.reachability]` r2, r3 unused | an advisory source naming affected functions |
+| npm change rules (suspicious update, install script added) need a base ref | `packages/npm/signals.py`; Task 2 "Change rules" | npm plugin follow-up, with `--base-ref` runs |
+| Registry metadata calls are sequential (about 950 on goof's first run; cached after) | `core/fetch.py` `registry_json()` | when first-run time matters |

@@ -10,15 +10,18 @@ from typing import Any
 
 import httpx
 
-from guardian.core import evidence, intel, pipeline, workspace
+from guardian.core import evidence, intel, pipeline, plugins, workspace
+from guardian.core.context import Ctx
 from guardian.core.models import (
     Band,
     Component,
     Factor,
     Grade,
     IntelSource,
+    PluginError,
     Priority,
     Reach,
+    Reachability,
     S2Result,
     S3Result,
     S4Result,
@@ -33,7 +36,6 @@ BANDS: tuple[Band, ...] = ("critical", "high", "medium", "low")
 VERSION_FACTORS = ("severity", "exploitability", "fix_availability")
 CAPPED: dict[Grade, Grade] = {"verified": "inferred", "heuristic": "inferred"}
 INTEL_ROOT = workspace.ROOT / ".cache" / "intel"
-RULES = tomllib.loads((workspace.ROOT / "guardian" / "rules" / "rules.toml").read_text(encoding="utf-8"))
 SECRET_SEVERITY = tomllib.loads(
     (workspace.ROOT / "guardian" / "rules" / "secret_severity.toml").read_text(encoding="utf-8")
 )
@@ -93,14 +95,25 @@ def _exploitability(
 
 
 def _reachability(
-    reach: Reach | None, comp: Component | None, kev_listed: bool | None, kind: Mapping[str, Any]
+    reach: Reach | Reachability | None,
+    comp: Component | None,
+    kev_listed: bool | None,
+    kind: Mapping[str, Any],
 ) -> tuple[float, Grade, str, list[str]]:
     """Reachability from the source-search level; R0 only for a direct dependency and never for KEV (D13)."""
     prior, levels = kind["priors"]["reachability"], kind["reachability"]
-    if reach is None:
-        return prior, "unknown", "no source search for this ecosystem: prior", []
-    if reach != "R0":
-        return levels[reach.lower()], "heuristic", f"{reach} (source search, not proof)", []
+    info = reach if isinstance(reach, Reachability) else None
+    level = reach.level if isinstance(reach, Reachability) else reach
+    if level is None:
+        return prior, "unknown", "no source search for this package: prior", []
+    if level != "R0":
+        where = f" at {', '.join(info.sites)}" if info and info.sites else ""
+        return (
+            levels[level.lower()],
+            "heuristic",
+            f"{level}{where} (source search, not proof)",
+            info.evidence if info else [],
+        )
     if kev_listed:
         return prior, "unknown", "R0 not used for a KEV-listed finding: prior", []
     if comp is None or comp.direct is not True:
@@ -135,12 +148,13 @@ def score_vuln(
     kev: intel.Kev | None,
     epss: Mapping[str, intel.Epss | None] | None,
     cfg: Mapping[str, Any],
-    reach: Reach | None = None,
+    reach: Reach | Reachability | None = None,
     evidence_ids: Mapping[str, str] | None = None,
 ) -> Priority:
     """Score one vuln finding; kev or epss None means that feed is unavailable."""
     kind = cfg["score"]["kinds"]["vuln"]
     priors, weights, ov = kind["priors"], kind["weights"], kind["overrides"]
+    level = reach.level if isinstance(reach, Reachability) else reach
     exp_value, exp_grade, exp_basis, exp_ev, kev_listed = _exploitability(
         cves(v), kev, epss, priors["exploitability"], evidence_ids or {}
     )
@@ -165,10 +179,10 @@ def score_vuln(
     raw = round(sum(f.weight * f.value for f in factors), 1)
     final, applied = raw, []
     if kev_listed:
-        name = "kev_reachable_floor" if reach in ("R1", "R2", "R3") else "kev_unknown_floor"
+        name = "kev_reachable_floor" if level in ("R1", "R2", "R3") else "kev_unknown_floor"
         if raw < ov[name]:
             final, applied = float(ov[name]), [name]
-    elif comp is not None and comp.direct is True and reach == "R0" and raw > ov["not_imported_cap"]:
+    elif comp is not None and comp.direct is True and level == "R0" and raw > ov["not_imported_cap"]:
         final, applied = float(ov["not_imported_cap"]), ["not_imported_cap"]
     return Priority(
         finding=v.id,
@@ -229,25 +243,19 @@ def score_secret(k: Secret, *, cfg: Mapping[str, Any]) -> Priority:
 
 
 def score_signal(s: Signal, *, cfg: Mapping[str, Any]) -> Priority:
-    """Score one Dockerfile or CI signal: severity, pattern, reachability, exposure by target (Task 3)."""
+    """Score one signal: severity, pattern, then reachability and exposure by target and dev flag (Task 3)."""
     kind = cfg["score"]["kinds"]["signal"]
-    rule = RULES["rules"][s.rule]
-    where = "CI runner, which holds credentials" if s.target == "ci" else "container image"
+    reach, exposure = _signal_place(s, kind)
     parts: dict[str, tuple[float, Grade, str, list[str]]] = {
-        "severity": (rule["severity"], "heuristic", f"{s.rule}: rule base value", s.evidence),
+        "severity": (s.severity, "heuristic", f"{s.rule}: rule base value", s.evidence),
         "exploitability": (
             kind["exploitability"][s.pattern],
             "heuristic",
             "pattern seen in real attacks" if s.pattern == "attack_pattern" else "hygiene",
             [],
         ),
-        "reachability": (
-            kind["reachability"]["ci_or_dockerfile"],
-            "verified",
-            f"runs in the {where}",
-            s.evidence,
-        ),
-        "exposure": (kind["exposure"][s.target], "verified", where, s.evidence),
+        "reachability": reach,
+        "exposure": exposure,
         "fix_availability": (1.0, "heuristic", "pin, remove or restrict it in the file", []),
     }
     factors = [
@@ -268,6 +276,33 @@ def score_signal(s: Signal, *, cfg: Mapping[str, Any]) -> Priority:
         kev=None,
         overrides=[],
         factors=factors,
+    )
+
+
+Part = tuple[float, Grade, str, list[str]]
+
+
+def _signal_place(s: Signal, kind: Mapping[str, Any]) -> tuple[Part, Part]:
+    """Return (reachability, exposure) of a signal: fixed for CI and container; a package uses dev."""
+    if s.target != "package":
+        where = "CI runner, which holds credentials" if s.target == "ci" else "container image"
+        reach: Part = (
+            kind["reachability"]["ci_or_dockerfile"],
+            "verified",
+            f"runs in the {where}",
+            s.evidence,
+        )
+        return reach, (kind["exposure"][s.target], "verified", where, s.evidence)
+    if s.dev is None:
+        priors = kind["priors"]
+        why = "dev or production not known: prior"
+        return (priors["reachability"], "unknown", why, []), (priors["exposure"], "unknown", why, [])
+    key, why = ("package_dev", "dev-only package") if s.dev else ("package_prod", "production package")
+    return (kind["reachability"][key], "verified", why, s.evidence), (
+        kind["exposure"][key],
+        "verified",
+        why,
+        s.evidence,
     )
 
 
@@ -348,6 +383,7 @@ def prioritise(
     today: date | None = None,
     transport: httpx.BaseTransport | None = None,
     intel_root: Path | None = None,
+    registry: plugins.Registry | None = None,
 ) -> S4Result:
     """Score every s3 finding and write steps/s4.json; not_run when s3 found nothing it could scan."""
     s3 = run.read_step("s3", S3Result)
@@ -356,13 +392,17 @@ def prioritise(
             run, S4Result(status="not_run", notes=[f"s3 status {s3.status}: no findings to score"])
         )
     comps = {c.purl: c for c in run.read_step("s2", S2Result).components}
+    reach, errors = _reach(run, cfg, registry or plugins.Registry(), list(comps.values()))
     ids = sorted({c for v in s3.vulns for c in cves(v)})
     kev, epss, sources = _intel(
         run, cfg, ids, today or datetime.now(UTC).date(), intel_root or INTEL_ROOT, transport
     )
     eids: dict[str, str] = {s.name: s.evidence for s in sources if s.evidence}
     priorities = [
-        score_vuln(v, comps.get(v.purl), kev=kev, epss=epss, cfg=cfg, evidence_ids=eids) for v in s3.vulns
+        score_vuln(
+            v, comps.get(v.purl), kev=kev, epss=epss, cfg=cfg, reach=reach.get(v.purl), evidence_ids=eids
+        )
+        for v in s3.vulns
     ]
     priorities += [score_secret(k, cfg=cfg) for k in s3.secrets]
     priorities += [score_signal(s, cfg=cfg) for s in s3.signals]
@@ -377,8 +417,39 @@ def prioritise(
     status: StepStatus = "inconclusive" if notes else "ok"
     return _finish(
         run,
-        S4Result(status=status, priorities=priorities, intel=sources, counts=counts(priorities), notes=notes),
+        S4Result(
+            status=status,
+            priorities=priorities,
+            intel=sources,
+            counts={**counts(priorities), **{f"reach_{k}": n for k, n in _levels(reach).items()}},
+            plugin_errors=errors,
+            notes=notes,
+        ),
     )
+
+
+def _reach(
+    run: workspace.Run, cfg: Mapping[str, Any], registry: plugins.Registry, comps: list[Component]
+) -> tuple[dict[str, Reachability], list[PluginError]]:
+    """Ask each plugin for source-search levels of its components; a failing hook leaves them unknown."""
+    ctx = Ctx(run, dict(cfg), evidence.Store(run.root / "evidence.jsonl"), run.root / "src")
+    out: dict[str, Reachability] = {}
+    errors = []
+    for name, plugin in sorted(registry.plugins.items()):
+        mine = [c for c in comps if c.type in plugin.purl_types]
+        empty: dict[str, Reachability] = {}
+        got, err = pipeline.safe(name, "reachability", plugin.reachability, ctx, mine, default=empty)
+        out.update(got)
+        errors += [err] if err else []
+    return out, errors
+
+
+def _levels(reach: Mapping[str, Reachability]) -> dict[str, int]:
+    """Count packages per source-search level."""
+    out: dict[str, int] = {}
+    for r in reach.values():
+        out[r.level] = out.get(r.level, 0) + 1
+    return dict(sorted(out.items()))
 
 
 def _finish(run: workspace.Run, res: S4Result) -> S4Result:

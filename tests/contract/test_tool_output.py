@@ -189,7 +189,7 @@ def test_syft_edges_match_known_answers(name: str) -> None:
 
 @pytest.mark.parametrize("name", [n for n in build.NAMES if n != "python-pyproject-app"])
 def test_both_scanners_report_every_expected_advisory(name: str) -> None:
-    """OSV-Scanner reports every expected id exactly; Grype reports each by id or CVE alias (D5, B-010)."""
+    """OSV-Scanner reports every expected id; Grype each by id or CVE alias unless OSV-only (D5, B-010)."""
     grype = _json("grype", f"{name}.grype.json")
     g_ids = {m["vulnerability"]["id"] for m in grype["matches"]}
     g_ids |= {r["id"] for m in grype["matches"] for r in m.get("relatedVulnerabilities", [])}
@@ -202,7 +202,8 @@ def test_both_scanners_report_every_expected_advisory(name: str) -> None:
                     o_ids.add(v["id"])
     for v in build.expected(name).get("vulns", []):
         ids = {v["id"], *v["aliases"]}
-        assert ids & g_ids, f"grype misses {v['id']}"
+        # only = "osv-scanner": an advisory Grype's database does not carry (MAL- records).
+        assert bool(ids & g_ids) == (v.get("only") != "osv-scanner"), f"grype and {v['id']}"
         assert v["id"] in o_ids, f"osv-scanner misses {v['id']}"
 
 

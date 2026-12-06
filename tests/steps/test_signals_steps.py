@@ -37,6 +37,7 @@ def signal(**over: Any) -> Signal:
         detail="example-org/deploy-action@v1",
         target="ci",
         pattern="hygiene",
+        severity=0.4,  # guardian/rules/rules.toml ci-unpinned-action
         evidence=["E0009"],
     )
     return Signal(**{**base, **over})

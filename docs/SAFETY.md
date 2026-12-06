@@ -76,3 +76,12 @@ Consequences, before the first live agent call (phase 4):
 - Groq (the default provider, D51): turn on Zero Data Retention in Data Controls before live runs, and read the Services Agreement and DPA for the training answer.
 - DeepSeek stays optional and off by default: it trains on inputs unless opted out and stores data in China.
 - These points go to the owner before live runs (CLAUDE.md, owner to-do).
+
+## npm registry and lockfile facts (checked 2026-12-06, registry.npmjs.org)
+
+- Version documents (`/<name>/<version>`, scoped as `@scope%2Fname`) carry `dist.integrity` (sha512 SRI), `dist.shasum` (sha1 hex) and `dist.tarball`; they also carry maintainer names and e-mails, which the recorded copies in `tests/fixtures/registry/npm/` drop.
+- goof (`package-lock.json` v2): 1,274 entries, 416 with sha1-only integrity, 326 bundled under `nyc` with no integrity of their own, 4 with `hasInstallScript` (core-js, fsevents, kerberos, nodemon), no workspace links, every `resolved` on registry.npmjs.org.
+- `lodahs` (one swap from lodash) is a real removed malicious package: OSV lists GHSA-hm6q-r2jc-cpqh (CVE-2019-19771) and MAL-2025-25502; Grype 0.122.1 on the 2026-11-27 database reports only the GHSA. The npm-app fixture only names it, resolved on an `.invalid` host.
+- `npm-high-impact` 1.13.0 (`lib/top.js`, 17,338 names) is the typosquat list (D62); its tarball sha512 matched the registry's `dist.integrity`.
+- Scanner database downloads run in the scanner binaries, not through `core/http.py`; `tests/conftest.py` refuses them at `proc.run()` along with all httpx traffic, and pins tests to the 2026-11-27 snapshot (a test run on 2026-12-06 downloaded a Grype database before this guard, B-036).
+- Syft 1.57.2 joins an npm dependency by name to every installed version of it (goof: 721 package/name pairs with several versions, 1,580 edges the lockfile does not support); for packages a plugin parsed from a lockfile, s2 uses the plugin's edges instead (B-037).

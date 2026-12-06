@@ -407,7 +407,7 @@
     },
     "npm-app": {
       "exit": 1,
-      "stderr": "\\npm-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\package-lock.json file and found 5 packages\nEnd status: 18 dirs visited, 49 inodes visited, 1 Extract calls, 23.1434ms elapsed, 23.1434ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\n"
+      "stderr": "es\\npm-app\nStarting filesystem walk for root: D:\\\nScanned @@FIXTURE@@\\package-lock.json file and found 6 packages\nEnd status: 18 dirs visited, 49 inodes visited, 1 Extract calls, 6.3194ms elapsed, 6.3194ms wall time\nLoaded npm local db from @@WORKSPACE@@\\.cache\\db\\2026-11-27\\osv/osv-scalibr/npm/all.zip\n"
     },
     "planted-secrets": {
       "exit": 128,

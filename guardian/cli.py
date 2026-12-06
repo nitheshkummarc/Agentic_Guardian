@@ -47,19 +47,18 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     commit = res.snapshot.commit if res.snapshot else None
     print(f"run {run.id}: s1 {res.status}, {len(res.manifests)} manifests routed, commit {commit}")
-    inv = s2_inventory.inventory(
-        run, cfg, plugins.discover(enabled=cfg["plugins"]["enabled"], disabled=cfg["plugins"]["disabled"])
-    )
+    reg = plugins.discover(enabled=cfg["plugins"]["enabled"], disabled=cfg["plugins"]["disabled"])
+    inv = s2_inventory.inventory(run, cfg, reg)
     print(
         f"  s2 {inv.status}: {len(inv.components)} components, {len(inv.edges)} edges, {len(inv.gaps)} gaps"
     )
-    vul = s3_risks.risks(run, cfg)
+    vul = s3_risks.risks(run, cfg, registry=reg)
     snapshot = vul.db.snapshot if vul.db else None
     print(
         f"  s3 {vul.status}: {len(vul.vulns)} vulnerabilities, {vul.counts.get('advisories', 0)} advisories,"
-        f" {len(vul.secrets)} secrets, database snapshot {snapshot}"
+        f" {len(vul.secrets)} secrets, {len(vul.signals)} signals, database snapshot {snapshot}"
     )
-    pri = s4_prioritise.prioritise(run, cfg)
+    pri = s4_prioritise.prioritise(run, cfg, registry=reg)
     bands = ", ".join(f"{pri.counts.get(f'band_{b}', 0)} {b}" for b in (*s4_prioritise.BANDS, "info"))
     print(f"  s4 {pri.status}: {len(pri.priorities)} scored ({bands}), {pri.counts.get('kev', 0)} in KEV")
     rep = s8_report.report(run)

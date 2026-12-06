@@ -1,0 +1,84 @@
+"""npm plugin: lockfile inventory, package signals, .npmrc leaks, registry archive refs, reachability."""
+
+from typing import ClassVar
+
+from guardian.core import evidence
+from guardian.core.base import BuildTarget, FileKind, PackageType
+from guardian.core.context import Ctx
+from guardian.core.models import (
+    ArchiveRef,
+    Component,
+    PluginInventory,
+    PluginSignals,
+    Reachability,
+    S1Result,
+    Secret,
+    Signal,
+)
+from guardian.packages.npm import build_files, detect, inventory, leaks, reachability, registry, signals
+
+
+class Npm(PackageType):
+    """npm and package-lock.json projects; yarn and pnpm lockfiles stay with Syft's generic inventory."""
+
+    name: ClassVar[str] = "npm"
+    purl_types: ClassVar[tuple[str, ...]] = ("npm",)
+    manifests: ClassVar[tuple[str, ...]] = ("package.json",)
+    lockfiles: ClassVar[tuple[str, ...]] = ("npm-shrinkwrap.json", "package-lock.json")
+    priority: ClassVar[int] = 10
+
+    def kind_of(self, rel_path: str) -> FileKind | None:
+        """Route package.json and lockfiles, except installed copies under node_modules."""
+        return None if detect.installed_copy(rel_path) else super().kind_of(rel_path)
+
+    def locks(self, ctx: Ctx) -> list[inventory.Lock]:
+        """Parse the lockfiles s1 routed to this plugin; npm-shrinkwrap.json wins over package-lock.json."""
+        s1 = ctx.run.read_step("s1", S1Result)
+        routed = sorted(m.path for m in s1.manifests if m.plugin == self.name and m.kind == "lockfile")
+        chosen: dict[str, str] = {}
+        for rel in routed:
+            folder, _, base = rel.rpartition("/")
+            if folder not in chosen or base == "npm-shrinkwrap.json":
+                chosen[folder] = rel
+        return inventory.read_locks(ctx.snapshot, sorted(chosen.values()))
+
+    def inventory(self, ctx: Ctx, components: list[Component]) -> PluginInventory:
+        """Add direct, dev, lock lines, bundled origin, edges and gaps from each lockfile."""
+        locks = self.locks(ctx)
+        ev = {
+            lock.path: ctx.evidence.add(
+                "lockfile",
+                f"src/{lock.path}",
+                {"lockfileVersion": lock.version, "sha256": evidence.sha256(ctx.snapshot / lock.path)},
+            )
+            for lock in locks
+        }
+        return inventory.build(locks, components, ev)
+
+    def signals(self, ctx: Ctx, components: list[Component]) -> PluginSignals:
+        """Typosquat, install scripts, non-registry sources and registry integrity per lockfile entry."""
+        return signals.signals(ctx, self.locks(ctx), components, self.archive_ref)
+
+    def build_file_signals(self, ctx: Ctx, path: str, text: str, target: BuildTarget) -> list[Signal]:
+        """npm install where npm ci belongs."""
+        return build_files.build_file_signals(ctx, path, text, target)
+
+    def leaks(self, ctx: Ctx, paths: list[str]) -> list[Secret]:
+        """Literal credentials in .npmrc files."""
+        return leaks.leaks(ctx, paths)
+
+    def archive_ref(self, ctx: Ctx, name: str, version: str) -> ArchiveRef:
+        """Tarball URL and registry hashes for name@version."""
+        return registry.archive_ref(ctx, name, version)
+
+    def reachability(self, ctx: Ctx, components: list[Component]) -> dict[str, Reachability]:
+        """Import search over the app's own source files."""
+        top: dict[str, set[str]] = {}
+        for lock in self.locks(ctx):
+            for e in lock.entries.values():
+                if e.key == f"node_modules/{e.name}" and not e.link:
+                    top.setdefault(e.name, set()).add(e.version)
+        return reachability.reachability(ctx, components, top)
+
+
+PLUGIN = Npm()

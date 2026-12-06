@@ -103,6 +103,10 @@ class Component(Model):
     locations: list[str]
     direct: bool | None = None
     dev: bool | None = None
+    # Lockfile path -> 1-based line of this package's first entry (plugin inventory).
+    lines: dict[str, int] = {}
+    # True when the package ships inside its parent's archive (npm inBundle); None when unknown.
+    bundled: bool | None = None
     found_by: list[str]
     evidence: list[str]
 
@@ -121,6 +125,16 @@ class Gap(Model):
     path: str
     entry: str | None = None
     reason: str
+
+
+class PluginInventory(Model):
+    """What a plugin's inventory hook returns: its refined components, the edges and gaps it adds."""
+
+    components: list[Component]
+    edges: list[Edge] = []
+    gaps: list[Gap] = []
+    # purls whose outgoing edges come only from this plugin; Syft's edges from them are dropped (B-037).
+    authoritative: list[str] = []
 
 
 class S2Result(Model):
@@ -195,11 +209,34 @@ class Signal(Model):
     rule: str
     title: str
     file: str
+    # 0 when the rule has no line (a whole-lockfile finding).
     line: int
     detail: str
-    target: Literal["ci", "container"]
+    target: Literal["ci", "container", "package"]
     pattern: Literal["attack_pattern", "hygiene"]
+    # Rule base value 0..1 from the rules.toml that defines the rule.
+    severity: float
     evidence: list[str]
+    # Package signals only: the package and its dev flag (None: unknown or not a package).
+    purl: str | None = None
+    dev: bool | None = None
+
+
+class PluginSignals(Model):
+    """What a plugin's signals hook returns: signals plus the counts and notes s3 records."""
+
+    signals: list[Signal] = []
+    counts: dict[str, int] = {}
+    notes: list[str] = []
+
+
+class ArchiveRef(Model):
+    """A package archive as the configured registry publishes it: URL and hashes (algorithm -> hex)."""
+
+    name: str
+    version: str
+    url: str
+    hashes: dict[str, str]
 
 
 class DbVersions(Model):
@@ -231,6 +268,7 @@ class S3Result(Model):
     scans: list[ScanRun] = []
     db: DbVersions | None = None
     counts: dict[str, int] = {}
+    plugin_errors: list[PluginError] = []
     notes: list[str] = []
 
 
@@ -238,6 +276,14 @@ Grade = Literal["verified", "heuristic", "inferred", "unknown"]
 Band = Literal["critical", "high", "medium", "low", "info"]
 # R0 no app file imports it, R1 imported, R2 advisory function used, R3 called in a request handler (D59).
 Reach = Literal["R0", "R1", "R2", "R3"]
+
+
+class Reachability(Model):
+    """One package's source-search level with the import sites behind it (file:line) and their evidence."""
+
+    level: Reach
+    sites: list[str] = []
+    evidence: list[str] = []
 
 
 class Factor(Model):
@@ -287,6 +333,7 @@ class S4Result(Model):
     priorities: list[Priority] = []
     intel: list[IntelSource] = []
     counts: dict[str, int] = {}
+    plugin_errors: list[PluginError] = []
     notes: list[str] = []
 
 

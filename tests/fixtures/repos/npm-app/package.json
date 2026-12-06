@@ -4,6 +4,7 @@
   "private": true,
   "dependencies": {
     "debug": "2.6.8",
+    "lodahs": "1.0.0",
     "lodash": "4.17.4",
     "minimist": "1.2.0"
   },

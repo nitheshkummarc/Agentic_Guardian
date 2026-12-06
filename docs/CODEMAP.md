@@ -34,7 +34,6 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Consent` | Who agreed to analyse which target, and when (recorded before any fetch). | done |
 | `PluginError` | A plugin that failed to load or a hook that raised; the run continues without it. | done |
 | `Snapshot` | The analysed copy of the target: commit (None for a plain folder) and how much history it has. | done |
-| `SourceKind` | git, zip or folder | done |
 | `Source` | The target as given on the command line: kind, location, and refs (None when not given). | done |
 | `ManifestFile` | A manifest or lockfile in the snapshot and the plugin it is routed to. | done |
 | `Conflict` | A file two plugins of equal priority both claim; neither gets it. | done |
@@ -43,16 +42,18 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Component` | One package in the inventory, keyed by purl; direct and dev stay None until a plugin knows. | done |
 | `Edge` | A dependency edge: src depends on dst, with the tool or plugin that reported it. | done |
 | `Gap` | A manifest (or one entry in it) with no component: a coverage gap, never silently dropped. | done |
+| `PluginInventory` | What a plugin's inventory hook returns: its refined components, the edges and gaps it adds. | done |
 | `S2Result` | steps/s2.json: components, edges, coverage gaps, counts, and the evidence ids of the raw SBOM files. | done |
-| `Severity` | critical, high, medium or low | done |
 | `Score` | One CVSS score as a tool reported it: where it came from, CVSS version, vector and base score. | done |
 | `Vuln` | One advisory on one component: Grype and OSV-Scanner records merged by shared ids (D5). | done |
-| `DbVersions` | raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44). | done |
-| `ScanRun` | One scanner run in s3: exit code, outcome and the evidence id of its raw output. | done |
 | `Secret` | One committed secret: rule, place, HEAD or history only, vendor prefix; never the value (D8). | done |
 | `Signal` | One no-CVE supply-chain finding from a rule: where it is and what matched (never the full line). | done |
+| `PluginSignals` | What a plugin's signals hook returns: signals plus the counts and notes s3 records. | done |
+| `ArchiveRef` | A package archive as the configured registry publishes it: URL and hashes (algorithm -> hex). | done |
+| `DbVersions` | raw/db_versions.json: the snapshot a run scanned with and a hash per database in it (D20, D44). | done |
+| `ScanRun` | One scanner run in s3: exit code, outcome and the evidence id of its raw output. | done |
 | `S3Result` | steps/s3.json: merged vulnerabilities, secrets, each scanner run, the database snapshot, counts. | done |
-| `Grade`, `Band`, `Reach` | verified, heuristic, inferred, unknown; critical, high, medium, low, info; reachability levels R0 to R3 (D59) | done |
+| `Reachability` | One package's source-search level with the import sites behind it (file:line) and their evidence. | done |
 | `Factor` | One score factor: weight, value 0..1, grade, what it rests on and the evidence it cites. | done |
 | `Priority` | One finding's score: factors, overrides applied, band and the confidence shown (D59). | done |
 | `IntelSource` | One intel feed in s4: status, cache day, catalog version or score dates, and its evidence id. | done |
@@ -130,7 +131,12 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 |---|---|---|
 | `PackageType` | Base for every ecosystem plugin; each hook here is the fallback a plugin may override. | done |
 | `PackageType.kind_of(rel_path) -> FileKind \| None` | Return manifest or lockfile when the file name matches a declared pattern, else None. | done |
-| `PackageType.inventory(ctx, components) -> list[Any]` | Refine Syft's components of this plugin's purl types; generic: unchanged. | done |
+| `PackageType.inventory(ctx, components) -> PluginInventory` | Refine Syft's components of this plugin's purl types; generic: unchanged, no edges or gaps. | done |
+| `PackageType.signals(ctx, components) -> PluginSignals` | Package signals (typosquat, install scripts, integrity); generic: none. | done |
+| `PackageType.build_file_signals(ctx, path, text, target) -> list[Signal]` | Install-command signals in one Dockerfile or CI workflow; generic: none. | done |
+| `PackageType.leaks(ctx, paths) -> list[Secret]` | Credentials in this ecosystem's config files at HEAD (kind secret); generic: none. | done |
+| `PackageType.archive_ref(ctx, name, version) -> ArchiveRef \| None` | Registry archive URL and published hashes for name@version; generic: None (fetch not available). | done |
+| `PackageType.reachability(ctx, components) -> dict[str, Reachability]` | Source-search level per purl; generic: empty, so every finding keeps the prior. | done |
 | `PackageType.norm_name(name) -> str` | Normalise a package name; generic: lowercase. | done |
 | `PackageType.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Sort key for versions; generic: numeric parts (heuristic). | done |
 
@@ -224,7 +230,8 @@ s2 inventory: Syft SBOM into components and edges, plugins refine through safe()
 | `parse_syft(doc, evidence_id) -> Parsed` | Turn Syft native JSON into components merged by purl and dependent -> dependency edges. | done |
 | `cdx_counts(cdx) -> dict[str, int]` | Count CycloneDX components and the file components among them (filtered by type, never inventoried). | done |
 | `inventory(run, cfg, registry) -> S2Result` | Run s2 on the s1 snapshot and write steps/s2.json; not_run when s1 has no snapshot. | done |
-| `_refine(ctx, registry, components) -> tuple[list[Component], list[PluginError]]` | Let each plugin refine the components of its purl types; a failing hook keeps Syft's components. | done |
+| `_refine(ctx, registry, components) -> tuple[PluginInventory, list[PluginError]]` | Let each plugin refine its purl types and add edges and gaps; a failing hook keeps Syft's list. | done |
+| `merge_edges(edges) -> list[Edge]` | One edge per (src, dst); source lists every tool or plugin that reported it ("npm,syft"). | done |
 | `_gaps(s1, components) -> list[Gap]` | Record each routed manifest no component was found in. | done |
 | `_finish(run, res) -> S2Result` | Write steps/s2.json and the s2 status in run.json. | done |
 
@@ -234,7 +241,6 @@ Shared dated vulnerability-database snapshots .cache/db/<day>/: select, create, 
 
 | Name | Purpose | Status |
 |---|---|---|
-| `DAY`, `MISSING_OSV_DB` | Snapshot folder name pattern; OSV-Scanner's stderr for an absent ecosystem database (exit 127) | done |
 | `DbError` | No usable database snapshot: none fresh enough and creating one failed. | done |
 | `_import_json(snap) -> Path \| None` | Return Grype's import.json in snap (under its schema folder), or None. | done |
 | `osv_dir(snap) -> Path` | Return the OSV-Scanner offline database folder of a snapshot. | done |
@@ -243,16 +249,15 @@ Shared dated vulnerability-database snapshots .cache/db/<day>/: select, create, 
 | `fill_osv(snap, src) -> list[str]` | Download the OSV databases src needs into a staging folder; move in only ecosystems snap lacks. | done |
 | `add_missing_osv(snap, staging) -> list[str]` | Move ecosystem folders snap lacks from staging into snap; existing ones are never replaced. | done |
 | `versions(snap) -> DbVersions` | Return the snapshot id and hashes: Grype import.json digest and checksums, sha256 of each OSV zip. | done |
-| `verify(recorded, root) -> Path \| None` | Return the recorded snapshot while its recorded hashes match, else None; never another snapshot (s6 reads it). | done |
+| `verify(recorded, root) -> Path \| None` | Return the recorded snapshot while its recorded hashes match, else None; never another snapshot. | done |
 | `prune(root, runs_dirs, keep) -> list[str]` | Delete dated snapshots no run under runs_dirs references, except keep; return the deleted days. | done |
 
 ## guardian/steps/s3_risks.py
 
-s3 risks: Grype and OSV-Scanner on the dated database snapshot, merged by shared advisory ids (D5).
+s3 risks: Grype and OSV-Scanner on the dated snapshot, merged (D5); Gitleaks and file rules.
 
 | Name | Purpose | Status |
 |---|---|---|
-| `GRYPE`, `OSV`, `RAW`, `SEVERITY`, `RANK`, `NO_SOURCE` | Tool names, raw file names, severity label map and order, OSV-Scanner's exit 128 message | done |
 | `Record` | One advisory as one scanner reported it for one package. | done |
 | `_severity(label) -> Severity \| None` | Map a scanner severity label to ours; Unknown and missing give None. | done |
 | `_worst(labels) -> Severity \| None` | Return the highest severity among labels, None when all are unknown. | done |
@@ -270,17 +275,17 @@ s3 risks: Grype and OSV-Scanner on the dated database snapshot, merged by shared
 | `_vuln(purl, comp, cluster) -> Vuln` | Build one finding from records of the same advisory on the same package. | done |
 | `merge(records, components) -> list[Vuln]` | Join records to components by match key and merge each package's records by shared ids (union). | done |
 | `counts(vulns) -> dict[str, int]` | Count findings, advisories, one-sided findings, scanner-chosen versions and severities. | done |
-| `_keep(run, store, tool, res, ok) -> tuple[ScanRun, dict \| None]` | Write the tool's stdout once to raw/ with an evidence record; return its ScanRun and parsed JSON. | done |
-| `risks(run, cfg, today) -> S3Result` | Run s3 vulnerabilities and write steps/s3.json; not_run without an inventory or a snapshot. | done |
+| `_keep(run, store, tool, res, ok) -> tuple[ScanRun, dict[str, Any] \| None]` | Write the tool's stdout once to raw/ with an evidence record; return its ScanRun and parsed JSON. | done |
+| `risks(run, cfg, today, registry, transport, fetch_root) -> S3Result` | Run s3: vulnerabilities, leaks in files and history, rule and plugin signals; write steps/s3.json. | done |
 | `_vulnerabilities(run, cfg, store, today) -> S3Result` | Scan with Grype and OSV-Scanner and merge; not_run without an inventory or a snapshot. | done |
 | `leaks(run, cfg, store) -> tuple[StepStatus, list[Secret], list[ScanRun], list[str]]` | Scan the snapshot for secrets with Gitleaks and rules/files.py; keep no value (Task 2b). | done |
-| `_plan(src, work, history, cap, notes)` | Return the Gitleaks runs: git mode on a scan clone; HEAD dir mode when history is off or capped. | done |
+| `_plan(src, work, history, cap, notes) -> list[tuple[Literal['git', 'dir'], Path, int \| None, str]]` | Return the Gitleaks runs: git mode on a scan clone; HEAD dir mode when history is off or capped. | done |
 | `_always(file, secret) -> bool` | Return True: a HEAD tree holds only HEAD content. | done |
 | `_secrets(found, src, git, history, store) -> list[Secret]` | Turn Gitleaks findings and rules/files.py hits into numbered secrets, one per place. | done |
+| `signals(run, store, registry, ctx, res) -> tuple[list[Signal], list[str]]` | Run the Dockerfile and CI rules and each plugin's build-file and package signals at HEAD. | done |
+| `_plugin_leaks(ctx, registry, secrets, errors) -> list[Secret]` | Add each plugin's ecosystem-config secrets at HEAD; a place another tool reported stays one secret. | done |
 | `_head_files(src) -> tuple[list[str], dict[str, str]]` | Return the files at HEAD and the text of each Dockerfile and workflow the rules read. | done |
 | `_walk(src) -> list[str]` | Return every file under src (a target with no git), as posix paths. | done |
-| `RULES` | rules/rules.toml, loaded once | done |
-| `signals(run, store) -> tuple[list[Signal], list[str]]` | Run rules/docker.py and rules/ci.py over the Dockerfiles and workflows at HEAD. | done |
 | `secret_counts(secrets) -> dict[str, int]` | Count secrets: all, at HEAD, only in history, in test or docs paths, and by tool. | done |
 | `_finish(run, res) -> S3Result` | Write steps/s3.json and the s3 status in run.json. | done |
 
@@ -368,22 +373,24 @@ s4 prioritise, kind vuln: weighted factors with grades, priors, overrides and ba
 
 | Name | Purpose | Status |
 |---|---|---|
-| `BANDS`, `VERSION_FACTORS`, `CAPPED`, `INTEL_ROOT`, `CVE`, `RULES`, `SECRET_SEVERITY` | Band order; factors that depend on the installed version and their grade cap; intel cache root; CVE id pattern | done |
 | `band(score, bands) -> Band` | Return the band score falls in; below low is info. | done |
 | `cves(v) -> list[str]` | Return the finding's well-formed CVE ids (advisory and aliases). | done |
-| `_severity(v, kind)` | Severity: chosen CVSS score (D57), else the label, else the prior. | done |
-| `_exploitability(ids, kev, epss, prior, evidence_ids)` | Exploitability: KEV 1.0, else the highest EPSS of the CVEs, else the prior; also KEV listed or None. | done |
-| `_reachability(reach, comp, kev_listed, kind)` | Reachability from the source-search level; R0 only for a direct dependency and never for KEV (D13). | done |
-| `_exposure(c, cfg)` | Exposure from the inventory dev flag and [context] internet_facing; unknown dev keeps the prior. | done |
-| `_fix(v)` | Fix availability: 1.0 when a tool lists a fixed version, else 0.0. | done |
-| `score_signal(s, *, cfg) -> Priority` | Score one Dockerfile or CI signal: severity, pattern, reachability, exposure by target (Task 3). | done |
-| `score_secret(k, *, cfg) -> Priority` | Score one committed secret: severity map, exploitability prior, exposure by place, rotation (D60). | done |
-| `score_vuln(v, comp, *, kev, epss, cfg, reach, evidence_ids) -> Priority` | Score one vuln finding; kev or epss None means that feed is unavailable. | done |
+| `_severity(v, kind) -> tuple[float, Grade, str, list[str]]` | Severity: chosen CVSS score (D57), else the label, else the prior. | done |
+| `_exploitability(ids, kev, epss, prior, evidence_ids) -> tuple[float, Grade, str, list[str], bool \| None]` | Exploitability: KEV 1.0, else the highest EPSS of the CVEs, else the prior; also KEV listed or None. | done |
+| `_reachability(reach, comp, kev_listed, kind) -> tuple[float, Grade, str, list[str]]` | Reachability from the source-search level; R0 only for a direct dependency and never for KEV (D13). | done |
+| `_exposure(c, cfg) -> tuple[float, Grade, str, list[str]]` | Exposure from the inventory dev flag and [context] internet_facing; unknown dev keeps the prior. | done |
+| `_fix(v) -> tuple[float, Grade, str, list[str]]` | Fix availability: 1.0 when a tool lists a fixed version, else 0.0. | done |
+| `score_vuln(v, comp, kev, epss, cfg, reach, evidence_ids) -> Priority` | Score one vuln finding; kev or epss None means that feed is unavailable. | done |
+| `score_secret(k, cfg) -> Priority` | Score one committed secret: severity map, exploitability prior, exposure by place, rotation (D60). | done |
+| `score_signal(s, cfg) -> Priority` | Score one signal: severity, pattern, then reachability and exposure by target and dev flag (Task 3). | done |
+| `_signal_place(s, kind) -> tuple[Part, Part]` | Return (reachability, exposure) of a signal: fixed for CI and container; a package uses dev. | done |
 | `_keep(run, store, name, data, info) -> str` | Write raw/intel/<name> once and return its evidence id. | done |
-| `_intel(run, cfg, ids, today, root, transport)` | Look up KEV and EPSS for ids, keep what was used in raw/intel/, and report each feed's status. | done |
+| `_intel(run, cfg, ids, today, root, transport) -> tuple[intel.Kev \| None, dict[str, intel.Epss \| None] \| None, list[IntelSource]]` | Look up KEV and EPSS for ids, keep what was used in raw/intel/, and report each feed's status. | done |
 | `_basis(p, name) -> str` | Return the basis text of factor name. | done |
-| `counts(priorities) -> dict[str, int]` | Count findings per band, KEV-listed, EPSS-scored, no CVE, label or no severity, and unconfirmed. | done |
-| `prioritise(run, cfg, today, transport, intel_root) -> S4Result` | Score every s3 finding and write steps/s4.json; not_run when s3 found nothing it could scan. | done |
+| `counts(priorities) -> dict[str, int]` | Count findings per band, KEV, EPSS, no CVE, label or no severity, unconfirmed, secrets and signals. | done |
+| `prioritise(run, cfg, today, transport, intel_root, registry) -> S4Result` | Score every s3 finding and write steps/s4.json; not_run when s3 found nothing it could scan. | done |
+| `_reach(run, cfg, registry, comps) -> tuple[dict[str, Reachability], list[PluginError]]` | Ask each plugin for source-search levels of its components; a failing hook leaves them unknown. | done |
+| `_levels(reach) -> dict[str, int]` | Count packages per source-search level. | done |
 | `_finish(run, res) -> S4Result` | Write steps/s4.json and the s4 status in run.json. | done |
 
 ## guardian/core/report.py
@@ -392,7 +399,6 @@ Build report.json from a run's step files and render the self-contained report.h
 
 | Name | Purpose | Status |
 |---|---|---|
-| `STEPS`, `PATH_NOTE`, `BAND_COLOUR`, `CSS` | Steps listed (s8 is the report); how paths start (B-028); band colours (always with the word); inline CSS | done |
 | `_load(run, name, model) -> M \| None` | Return steps/<name>.json through model, or None when the step did not write it. | done |
 | `paths(components, edges) -> dict[str, list[str]]` | Return the shortest path from a root (a component nothing depends on) to every reachable component. | done |
 | `build(run) -> Report` | Collect the run's step files into a Report; missing steps are not_run, nothing is filled in. | done |
@@ -408,11 +414,12 @@ Build report.json from a run's step files and render the self-contained report.h
 | `_score_head(fid, p) -> str` | Return the band, score, confidence and overrides line of one finding. | done |
 | `_factors(p) -> str` | Return the score factor table, or nothing when not scored. | done |
 | `_secret(s, refs) -> str` | Return one secret's section: where it is, rule, vendor prefix only, score and evidence. | done |
-| `_secrets_part(r) -> str` | Return the secrets table and sections; values are never shown, only a vendor prefix. | done |
-| `_signal(s, refs) -> str` | Return one signal's section: rule, file and line, what matched, score and evidence. | done |
-| `_signals_part(r) -> str` | Return the signals table and sections (Dockerfile and CI rules). | done |
 | `_finding(f, refs) -> str` | Return one finding's section. | done |
 | `_overview_score(fid, p) -> str` | Return the band and score cell of a findings or secrets table. | done |
+| `_secrets_part(r) -> str` | Return the secrets table and sections; values are never shown, only a vendor prefix. | done |
+| `_signal(s, refs) -> str` | Return one signal's section: rule, file and line, what matched, score and evidence. | done |
+| `_package_line(g) -> str` | Return the package and dev-or-production row of a package signal, or nothing. | done |
+| `_signals_part(r) -> str` | Return the signals table and sections (Dockerfile, CI and package rules). | done |
 | `render(r) -> str` | Return report.html for a Report: plain HTML and inline CSS, no scripts or outside requests. | done |
 | `write(run, r) -> list[str]` | Write report.json and report.html at the run root; return their names. | done |
 
@@ -521,14 +528,14 @@ Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
-Command line entry point (`guardian`, argparse): `run` (s1 to s4, then s8 always), `doctor`. Other commands arrive with their phases.
+Command line entry point: guardian run and guardian doctor (more commands arrive with their phases).
 
 | Name | Purpose | Status |
 |---|---|---|
-| `doctor_checks() -> list[Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images | done |
-| `cmd_doctor(args) -> int` | Print one line per check and return 1 if any failed | done |
+| `doctor_checks() -> list[sandbox.Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images. | done |
+| `cmd_doctor(_) -> int` | Print one line per check and return 1 if any failed. | done |
 | `cmd_run(args) -> int` | Run the pipeline steps built so far on the target; print where the run folder is. | done |
-| `main(argv) -> int` | Parse argv and run the chosen command | done |
+| `main(argv) -> int` | Parse argv and run the chosen command. | done |
 
 ## tests/fixtures/plugins/toyeco/__init__.py (test infrastructure)
 
@@ -566,3 +573,142 @@ Build a fixture repo from `tests/fixtures/repos/<name>/` into a git repo, planti
 | `_copy(src_root, dest, rel, secrets)` | Copy one fixture file to dest with placeholders filled and RENAMES applied, byte-exact otherwise | done |
 | `_hostile_ignore(dest, first_commit) -> str` | Return a .gitleaksignore that lists the planted GitHub token's fingerprints (git and dir mode) | done |
 | `build(name, dest) -> Path` | Build fixture name into dest (under .cache/) as a git repo on branch main and return dest | done |
+
+## guardian/core/fetch.py
+
+Registry metadata and archives through core/http.py, cached, checked against registry hashes; never run.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `FetchError` | A registry query or download failed or was refused, or an archive did not match its hash. | done |
+| `parse_sri(value) -> dict[str, str]` | Return {algorithm: hex} from an SRI string ("sha512-<b64> sha1-<b64>"); bad parts dropped. | done |
+| `compare(lock, registry) -> tuple[Verdict, str \| None]` | Compare at the strongest algorithm both sides have; a sha1-only match is weak, never a tamper sign. | done |
+| `registry_json(url, cache, http_cfg, transport) -> Any` | GET registry metadata once per URL; later calls read the copy under cache/meta/ (D63). | done |
+| `download(ref, cache, http_cfg, transport) -> Path` | Download ref.url into cache/archives/ if its registry hash matches; never unpacked here. | done |
+| `_get(url, http_cfg, transport) -> bytes` | GET url under the [http] policy; a refusal or failure becomes FetchError. | done |
+
+## guardian/packages/npm/__init__.py
+
+npm plugin: lockfile inventory, package signals, .npmrc leaks, registry archive refs, reachability.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Npm` | npm and package-lock.json projects; yarn and pnpm lockfiles stay with Syft's generic inventory. | done |
+| `Npm.kind_of(rel_path) -> FileKind \| None` | Route package.json and lockfiles, except installed copies under node_modules. | done |
+| `Npm.locks(ctx) -> list[inventory.Lock]` | Parse the lockfiles s1 routed to this plugin; npm-shrinkwrap.json wins over package-lock.json. | done |
+| `Npm.inventory(ctx, components) -> PluginInventory` | Add direct, dev, lock lines, bundled origin, edges and gaps from each lockfile. | done |
+| `Npm.signals(ctx, components) -> PluginSignals` | Typosquat, install scripts, non-registry sources and registry integrity per lockfile entry. | done |
+| `Npm.build_file_signals(ctx, path, text, target) -> list[Signal]` | npm install where npm ci belongs. | done |
+| `Npm.leaks(ctx, paths) -> list[Secret]` | Literal credentials in .npmrc files. | done |
+| `Npm.archive_ref(ctx, name, version) -> ArchiveRef` | Tarball URL and registry hashes for name@version. | done |
+| `Npm.reachability(ctx, components) -> dict[str, Reachability]` | Import search over the app's own source files. | done |
+
+## guardian/packages/npm/detect.py
+
+npm file routing: installed copies under node_modules are not project manifests.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `installed_copy(rel_path) -> bool` | Return whether rel_path lies inside an installed-packages folder. | done |
+
+## guardian/packages/npm/inventory.py
+
+Read package-lock.json and npm-shrinkwrap.json: direct and dev, edges, lock lines, bundled origin.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Entry` | One package in a lockfile at one install path ("node_modules/a/node_modules/b"). | done |
+| `Lock` | One parsed lockfile: its root, workspace members and installed entries by install path. | done |
+| `purl(name, version) -> str` | Return the npm purl the way Syft writes it: scope "@" as %40, version unencoded. | done |
+| `key_lines(text) -> dict[tuple[str, ...], int]` | Return the 1-based line of every object key in a JSON text, by key path (arrays add no step). | done |
+| `_entry(key, data, line) -> Entry` | Build an Entry from a v2/v3 packages record. | done |
+| `root_deps(record) -> dict[str, bool]` | Return direct dependency names from a package.json-shaped record, True when only in devDependencies. | done |
+| `parse(rel, text, manifest, manifest_path) -> Lock` | Parse one lockfile (v1 nested dependencies, v2 and v3 packages); manifest is its package.json. | done |
+| `_walk_v1(deps, prefix, at, lines, lock) -> None` | Add v1 nested dependencies by install path; their requires become edges. | done |
+| `resolve(lock, from_key, dep) -> Entry \| None` | Return the entry Node loads for dep from from_key: the nearest node_modules on the way up. | done |
+| `read_locks(snapshot, rel_paths) -> list[Lock]` | Parse each lockfile in rel_paths with the package.json beside it. | done |
+| `build(locks, components, evidence) -> PluginInventory` | Merge lockfile facts into Syft's components; add lockfile-only packages, edges and gaps. | done |
+| `_edges(lock, key, src, deps, edges, gaps, label) -> None` | Add src -> resolved dependency edges; a required dependency the lockfile lacks is a gap. | done |
+| `_declared(c, lock) -> None` | Add the package.json that declares a root or direct package to its locations (B-035). | done |
+| `_touch(by_purl, key, name, version, path, line, ev) -> Component` | Return the component for key, created when Syft has none; record the lockfile, line and evidence. | done |
+
+## guardian/packages/npm/signals.py
+
+npm package signals: typosquat, install scripts, non-registry source, integrity against the registry.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `popular() -> frozenset[str]` | Return the high-impact package names from data/popular.txt (D62). | done |
+| `distance(a, b, limit) -> int` | Edit distance with adjacent swaps (optimal string alignment); returns limit + 1 once past limit. | done |
+| `lookalikes(name, max_distance) -> list[str]` | Return popular names within the typosquat distance of name; none when name is itself popular. | done |
+| `_signal(ctx, rule, lock, line, detail, comp, extra) -> Signal` | Build one package signal with an evidence record pointing at the lockfile entry. | done |
+| `private_scopes(ctx) -> set[str]` | Return scopes any .npmrc in the snapshot maps to its own registry; they are never queried (D63). | done |
+| `signals(ctx, locks, components, archive_ref) -> PluginSignals` | Check every lockfile entry; registry queries follow the D63 privacy rule and are counted. | done |
+| `_foreign_source(e, registries) -> str \| None` | Return the host (or spec) an entry comes from when it is not a configured registry, else None. | done |
+
+## guardian/packages/npm/build_files.py
+
+build_file_signals: npm install where npm ci belongs, in Dockerfiles and CI workflows.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `install_lines(text) -> list[tuple[int, str]]` | Return (line, command) for each lockfile-ignoring npm install: no package names, not global. | done |
+| `build_file_signals(ctx, path, text, target) -> list[Signal]` | Return one npm-install-not-ci signal per matching command in a Dockerfile or workflow. | done |
+
+## guardian/packages/npm/leaks.py
+
+npm leaks: credentials written into .npmrc files at HEAD (kind secret); the value is never kept.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `is_npmrc(path) -> bool` | Return whether path is an .npmrc outside installed packages. | done |
+| `leaks(ctx, paths) -> list[Secret]` | Return one secret per credential line in each .npmrc among paths; values are read, never stored. | done |
+
+## guardian/packages/npm/registry.py
+
+archive_ref: tarball URL and published hashes for name@version from the configured npm registry.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `base_url(ctx) -> str` | Return the configured registry URL with one trailing slash. | done |
+| `archive_ref(ctx, name, version) -> ArchiveRef` | Ask the registry for name@version; raise FetchError when it fails or answers for another package. | done |
+
+## guardian/packages/npm/reachability.py
+
+npm reachability: app imports give R1; a direct dependency never imported is R0 (D61).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `package_of(specifier) -> str \| None` | Return the package a module specifier loads, or None for relative, absolute and node: built-ins. | done |
+| `app_files(root) -> list[str]` | Return the app's own source files under root: no installed packages, no minified bundles. | done |
+| `import_sites(root) -> dict[str, list[str]]` | Return package name -> "file:line" sites that require or import it. | done |
+| `reachability(ctx, components, top) -> dict[str, Reachability]` | R1 for the version an app import loads (top-level node_modules); R0 for an unimported direct one. | done |
+
+## tests/fixtures/plugins/toyeco/__init__.py
+
+Made-up ecosystem for the contract tests: reads toy.lock lines name==version (no Syft cataloger).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ToyEco` | A plugin that exists only in this folder; nothing outside it knows the ecosystem. | done |
+| `ToyEco.inventory(ctx, components) -> PluginInventory` | Add one component per toy.lock line; Syft knows nothing about this format. | done |
+
+## guardian/packages/npm/rules.toml
+
+Base values, patterns and thresholds for npm signal rules (`npm-typosquat`, `npm-install-script`, `npm-non-registry-source`, `npm-integrity-mismatch`, `npm-weak-integrity`, `npm-install-not-ci`), `[typosquat]` lengths, `[leaks]` .npmrc keys.
+
+## guardian/packages/npm/knowledge.md
+
+Ten npm facts for agent prompts (lockfile layout, dev and bundled flags, install scripts, registry trust, resolution, import search limits).
+
+## guardian/packages/npm/data/popular.txt
+
+17,338 high-impact npm names from `npm-high-impact` 1.13.0 (MIT), source and tarball integrity in the header (D62).
+
+## tests/conftest.py (test infrastructure)
+
+Test-wide guard: no test reaches the network, through httpx or a scanner's database download.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `no_network(monkeypatch)` | Patch httpx's real transport and the scanner database downloads for every test (testing.md). | done |

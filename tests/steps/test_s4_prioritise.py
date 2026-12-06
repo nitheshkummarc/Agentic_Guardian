@@ -490,12 +490,18 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
     order: list[str] = []
     monkeypatch.setattr(cli.s1_intake, "intake", lambda *a, **k: (run, s1))
     monkeypatch.setattr(cli.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
-    monkeypatch.setattr(cli.plugins, "discover", lambda **k: None)
-    monkeypatch.setattr(cli.s3_risks, "risks", lambda r, cfg: (order.append("s3"), S3Result(status="ok"))[1])
+    reg = object()
+    monkeypatch.setattr(cli.plugins, "discover", lambda **k: reg)
+    monkeypatch.setattr(
+        cli.s3_risks, "risks", lambda r, cfg, registry: (order.append("s3"), S3Result(status="ok"))[1]
+    )
     monkeypatch.setattr(
         cli.s4_prioritise,
         "prioritise",
-        lambda r, cfg: (order.append("s4" if r is run else "other"), S4Result(status="inconclusive"))[1],
+        lambda r, cfg, registry: (
+            order.append("s4" if r is run and registry is reg else "other"),
+            S4Result(status="inconclusive"),
+        )[1],
     )
     monkeypatch.setattr(
         cli.s8_report,

@@ -318,6 +318,141 @@
         },
         {
           "package": {
+            "name": "lodahs",
+            "version": "1.0.0",
+            "ecosystem": "npm",
+            "purl": "pkg:npm/lodahs@1.0.0?source=OTHER"
+          },
+          "groups": [
+            {
+              "ids": [
+                "MAL-2025-25502"
+              ],
+              "aliases": [
+                "MAL-2025-25502"
+              ],
+              "max_severity": ""
+            },
+            {
+              "ids": [
+                "GHSA-hm6q-r2jc-cpqh"
+              ],
+              "aliases": [
+                "CVE-2019-19771",
+                "GHSA-hm6q-r2jc-cpqh"
+              ],
+              "max_severity": "8.8"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "affected": [
+                {
+                  "database_specific": {
+                    "source": "https://github.com/ossf/malicious-packages/blob/main/osv/malicious/npm/lodahs/MAL-2025-25502.json"
+                  },
+                  "package": {
+                    "ecosystem": "npm",
+                    "name": "lodahs",
+                    "purl": "pkg:npm/lodahs"
+                  },
+                  "ranges": [
+                    {
+                      "events": [
+                        {
+                          "introduced": "0"
+                        }
+                      ],
+                      "type": "SEMVER"
+                    }
+                  ]
+                }
+              ],
+              "credits": [
+                {
+                  "contact": [
+                    "actran@amazon.com"
+                  ],
+                  "name": "Amazon Inspector",
+                  "type": "FINDER"
+                }
+              ],
+              "database_specific": {
+                "malicious-packages-origins": null
+              },
+              "details": "The package lodahs was found to contain malicious code.",
+              "id": "MAL-2025-25502",
+              "modified": "2025-08-14T18:52:04Z",
+              "published": "2025-08-14T18:52:04Z",
+              "schema_version": "1.7.3",
+              "summary": "Malicious code in lodahs (npm)"
+            },
+            {
+              "affected": [
+                {
+                  "database_specific": {
+                    "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2019/12/GHSA-hm6q-r2jc-cpqh/GHSA-hm6q-r2jc-cpqh.json"
+                  },
+                  "package": {
+                    "ecosystem": "npm",
+                    "name": "lodahs",
+                    "purl": "pkg:npm/lodahs"
+                  },
+                  "ranges": [
+                    {
+                      "events": [
+                        {
+                          "introduced": "0.0.1"
+                        }
+                      ],
+                      "type": "SEMVER"
+                    }
+                  ]
+                }
+              ],
+              "aliases": [
+                "CVE-2019-19771"
+              ],
+              "database_specific": {
+                "cwe_ids": [
+                  "CWE-506"
+                ],
+                "github_reviewed": true,
+                "github_reviewed_at": "2019-12-15T14:26:04Z",
+                "nvd_published_at": "2019-12-12T20:15:00Z",
+                "severity": "HIGH"
+              },
+              "details": "All versions of this package contained malware. The package was designed to find and exfiltrate cryptocurrency wallets.\n\n\n## Recommendation\n\nAny computer that has this package installed or running should be considered fully compromised. All secrets and keys stored on that computer should be rotated immediately from a different computer.\n\nThe package should be removed, but as full control of the computer may have been given to an outside entity, there is no guarantee that removing the package will remove all malicious software resulting from installing it.",
+              "id": "GHSA-hm6q-r2jc-cpqh",
+              "modified": "2023-11-08T04:01:29.530539Z",
+              "published": "2019-12-16T19:29:33Z",
+              "references": [
+                {
+                  "type": "ADVISORY",
+                  "url": "https://nvd.nist.gov/vuln/detail/CVE-2019-19771"
+                },
+                {
+                  "type": "WEB",
+                  "url": "https://www.npmjs.com/advisories/1417"
+                },
+                {
+                  "type": "WEB",
+                  "url": "https://www.npmjs.com/package/lodahs"
+                }
+              ],
+              "schema_version": "1.9.0",
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "lodahs is malware"
+            }
+          ]
+        },
+        {
+          "package": {
             "name": "lodash",
             "version": "4.17.4",
             "ecosystem": "npm",

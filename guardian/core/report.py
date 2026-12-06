@@ -22,6 +22,7 @@ from guardian.core.models import (
     S4Result,
     Score,
     SecretFinding,
+    Signal,
     SignalFinding,
     StepLine,
 )
@@ -340,16 +341,26 @@ def _signal(s: SignalFinding, refs: dict[str, EvidenceRef]) -> str:
         f'<section class="finding" id="{escape(g.id)}"><h3>{escape(g.id)} {escape(g.title)}</h3>'
         f"{_score_head(g.id, p)}<dl><dt>Rule</dt>"
         f"<dd>{escape(g.rule)} ({escape(g.pattern.replace('_', ' '))})</dd>"
-        f"<dt>Where</dt><dd><code>{escape(g.file)}</code> line {g.line}</dd>"
+        f"<dt>Where</dt><dd><code>{escape(g.file)}</code> {f'line {g.line}' if g.line else 'whole file'}</dd>"
+        f"{_package_line(g)}"
         f"<dt>Matched</dt><dd><code>{escape(g.detail)}</code></dd></dl>"
         f"{_factors(p)}<h4>Evidence</h4><ul>{_evidence_items(g.evidence, refs)}</ul></section>"
     )
 
 
+def _package_line(g: Signal) -> str:
+    """Return the package and dev-or-production row of a package signal, or nothing."""
+    if g.target != "package":
+        return ""
+    use = "unknown" if g.dev is None else "dev only" if g.dev else "production"
+    pkg = f"<code>{escape(g.purl)}</code>, " if g.purl else ""
+    return f"<dt>Package</dt><dd>{pkg}{use}</dd>"
+
+
 def _signals_part(r: Report) -> str:
-    """Return the signals table and sections (Dockerfile and CI rules)."""
+    """Return the signals table and sections (Dockerfile, CI and package rules)."""
     if not r.signals:
-        return "<h2>Signals</h2><p>No Dockerfile or CI signal found.</p>"
+        return "<h2>Signals</h2><p>No Dockerfile, CI or package signal found.</p>"
     rows = "".join(
         f'<tr><td><a href="#{escape(s.signal.id)}">{escape(s.signal.id)}</a></td>'
         f"<td>{_overview_score(s.signal.id, s.priority)}</td><td>{escape(s.signal.rule)}</td>"

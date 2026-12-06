@@ -2,7 +2,7 @@
 
 from guardian.core.base import PackageType
 from guardian.core.context import Ctx
-from guardian.core.models import Component
+from guardian.core.models import Component, PluginInventory
 
 
 class ToyEco(PackageType):
@@ -14,7 +14,7 @@ class ToyEco(PackageType):
     lockfiles = ("toy.lock",)
     priority = 10
 
-    def inventory(self, ctx: Ctx, components: list[Component]) -> list[Component]:
+    def inventory(self, ctx: Ctx, components: list[Component]) -> PluginInventory:
         """Add one component per toy.lock line; Syft knows nothing about this format."""
         found = list(components)
         for lock in sorted(ctx.snapshot.rglob("toy.lock")):
@@ -33,7 +33,7 @@ class ToyEco(PackageType):
                             evidence=[],
                         )
                     )
-        return found
+        return PluginInventory(components=found)
 
 
 PLUGIN = ToyEco()
