@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import time
 from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
@@ -15,6 +16,8 @@ from guardian.core.models import DbVersions
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # OSV-Scanner 2.7.1 stderr when an ecosystem's offline database is absent (exit 127).
 MISSING_OSV_DB = "no offline version of the OSV database is available"
+# Waits 1+2+3+4 s at most for a fresh zip's brief lock (B-069).
+MOVE_TRIES = 5
 
 
 class DbError(Exception):
@@ -83,9 +86,22 @@ def add_missing_osv(snap: Path, staging: Path) -> list[str]:
         dest = osv_dir(snap) / "osv-scalibr" / eco.name
         if (eco / "all.zip").is_file() and not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(eco, dest)
+            _move(eco, dest)
             added.append(eco.name)
     return added
+
+
+def _move(src: Path, dest: Path) -> None:
+    """Rename src to dest, retrying while Windows refuses it (WinError 5); DbError when it never succeeds."""
+    # Seen on Windows 11: the first rename after the download fails, one 2 s later works (B-069).
+    for i in range(MOVE_TRIES):
+        try:
+            os.replace(src, dest)
+            return
+        except PermissionError as e:
+            if i == MOVE_TRIES - 1:
+                raise DbError(f"could not move OSV database {src.name} into the snapshot: {e}") from e
+            time.sleep(i + 1)
 
 
 def versions(snap: Path) -> DbVersions:

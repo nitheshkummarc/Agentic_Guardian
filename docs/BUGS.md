@@ -88,6 +88,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-062 | fixed | 5 | sandbox | Two sandbox mutations survived: a rejected A2 set was never tested; a node_modules skip in move_npmrc had no case |
 | B-063 | fixed | 5 | sandbox | s6 rescan reported "no scanner ran" when the run folder was given as a relative path |
 | B-064 | fixed | 5 | sandbox | A second s6 run on a set crashed (FileExistsError) when the first wrote no install log |
+| B-069 | fixed | 6 | python plugin | OSV database move into the snapshot crashed the run on a brief Windows lock |
 
 ## Entries
 
@@ -878,3 +879,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: `raw/` is write-once by design, so the attempt number must come from what exists there, not from one kind of log; the work copy check alone fails once `work/` is cleaned.
 - Regression test: `tests/steps/test_s6_sandbox.py::test_rerunning_s6_on_a_set_never_reuses_an_attempt` (two runs with no install, `work/` cleaned between them); both mutations fail it.
 - Prevention: every write-once path is named from a counter that looks at the write-once folder itself. The test's scripted sandbox now reports `ran=False` for not_run, like `run_box`.
+
+## B-069: OSV database move into the snapshot crashed the run on a brief Windows lock
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module python plugin
+- Found by: end-to-end run (`guardian run` on the python-app fixture, first PyPI download into snapshot `2026-12-06`)
+- Symptom: `PermissionError: [WinError 5] Access is denied` renaming `staging-*/osv-scalibr/PyPI` into the snapshot; the traceback ended the run after s2, so s3 to s8 never wrote a file.
+- Root cause: `core/dbcache.py` `add_missing_osv` renamed the folder once with `os.replace`, right after OSV-Scanner wrote a 38 MB zip in it; on Windows 11 that first rename is refused and one 2 s later succeeds (reproduced on a fresh staging folder). The `PermissionError` was not a `DbError`, so s3 could not record it.
+- Fix: `_move` retries the rename up to 5 times (waits 1 to 4 s), then raises `DbError`, which s3 records as a note before running OSV-Scanner again.
+- Why this fix: the lock clears in seconds; a lasting one must leave a recorded, inconclusive s3, never a crashed run (D20).
+- Regression test: `tests/core/test_dbcache.py::test_add_missing_osv_waits_out_a_brief_lock` and `::test_add_missing_osv_lasting_lock_is_db_error`.
+- Prevention: filesystem calls on fresh downloads raise the module's own error type, which the step records.

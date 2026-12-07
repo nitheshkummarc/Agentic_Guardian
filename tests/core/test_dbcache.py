@@ -125,6 +125,42 @@ def test_add_missing_osv_never_replaces_an_existing_zip(tmp_path: Path) -> None:
     assert (snap / "osv" / "osv-scalibr" / "EcoB" / "all.zip").read_bytes() == b"bbb"
 
 
+def test_add_missing_osv_waits_out_a_brief_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A folder rename refused twice (WinError 5 on a freshly written zip) succeeds on a later try (B-069)."""
+    snap = make_snap(tmp_path, "2026-11-27")
+    staging = make_snap(tmp_path / "s", "x", {"EcoB": b"bbb"}, grype=False) / "osv"
+    real, tries, waits = dbcache.os.replace, [], []
+
+    def locked_twice(src: Path, dest: Path) -> None:
+        """Refuse the first two renames like Windows does while a scanner reads the new file."""
+        tries.append(src)
+        if len(tries) <= 2:
+            raise PermissionError(13, "Access is denied")
+        real(src, dest)
+
+    monkeypatch.setattr(dbcache.os, "replace", locked_twice)
+    monkeypatch.setattr(dbcache.time, "sleep", waits.append)
+    assert dbcache.add_missing_osv(snap, staging) == ["EcoB"]
+    assert len(tries) == 3 and len(waits) == 2
+    assert (snap / "osv" / "osv-scalibr" / "EcoB" / "all.zip").read_bytes() == b"bbb"
+
+
+def test_add_missing_osv_lasting_lock_is_db_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rename refused on every try is a DbError s3 records, never a crash of the run (B-069)."""
+    snap = make_snap(tmp_path, "2026-11-27")
+    staging = make_snap(tmp_path / "s", "x", {"EcoB": b"bbb"}, grype=False) / "osv"
+
+    def always_locked(src: Path, dest: Path) -> None:
+        """Refuse every rename."""
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(dbcache.os, "replace", always_locked)
+    monkeypatch.setattr(dbcache.time, "sleep", lambda s: None)
+    with pytest.raises(dbcache.DbError, match="EcoB"):
+        dbcache.add_missing_osv(snap, staging)
+    assert not (snap / "osv" / "osv-scalibr" / "EcoB").exists()
+
+
 def test_fill_osv_downloads_into_staging_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The download flag runs only on a staging folder, then removed; the snapshot gains new ecosystems."""
     snap = make_snap(tmp_path, "2026-11-27", {"EcoA": b"old"})

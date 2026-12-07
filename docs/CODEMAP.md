@@ -278,6 +278,8 @@ Shared dated vulnerability-database snapshots .cache/db/<day>/: select, create, 
 | `current(root, today, max_age_days, runs_dir, update) -> Path` | Return a fresh snapshot; otherwise create today's with update, then prune unreferenced ones. | done |
 | `fill_osv(snap, src) -> list[str]` | Download the OSV databases src needs into a staging folder; move in only ecosystems snap lacks. | done |
 | `add_missing_osv(snap, staging) -> list[str]` | Move ecosystem folders snap lacks from staging into snap; existing ones are never replaced. | done |
+| `_move(src, dest)` | Rename src to dest, retrying while Windows refuses it (WinError 5); DbError when it never succeeds. | done |
+| `MOVE_TRIES` | Rename tries for a fresh OSV zip's brief lock: 5, waits 1+2+3+4 s at most (B-069). | done |
 | `versions(snap) -> DbVersions` | Return the snapshot id and hashes: Grype import.json digest and checksums, sha256 of each OSV zip. | done |
 | `verify(recorded, root) -> Path \| None` | Return the recorded snapshot while its recorded hashes match, else None; never another snapshot. | done |
 | `prune(root, runs_dirs, keep) -> list[str]` | Delete dated snapshots no run under runs_dirs references, except keep; return the deleted days. | done |
