@@ -456,6 +456,62 @@ class PlansResult(Model):
     notes: list[str] = []
 
 
+Decision = Literal["approve", "reject", "defer", "acknowledge"]
+
+
+class Approval(Model):
+    """One gate decision (A1 per plan, A2 per set): who decided what, on which hash, when."""
+
+    gate: Literal["A1", "A2"]
+    # Plan id (A1) or set id (A2).
+    target: str
+    hash: str
+    decision: Decision
+    by: str
+    at: datetime
+
+
+class Approvals(Model):
+    """approvals.json: every gate decision in order; the latest per gate and target stands."""
+
+    decisions: list[Approval] = []
+
+
+class Relock(Model):
+    """A plugin's refresh_lock result: status, the exact command flags, lockfiles rewritten, findings."""
+
+    status: Literal["ok", "failed", "not_run"]
+    flags: list[str] = []
+    files: list[str] = []
+    # Repo registry config moved aside (Task 4, registry trust); never a token value.
+    findings: list[str] = []
+    note: str | None = None
+    log: str | None = None
+
+
+class SetPlan(Model):
+    """One plan in a set, by id and the plan_hash A1 approved."""
+
+    id: str
+    plan_hash: str
+
+
+class PlanSet(Model):
+    """raw/sets/<id>/set.json (A2): approved plans, stored files, combined patch, relock record, set_hash."""
+
+    id: str
+    plans: list[SetPlan]
+    status: Literal["prepared", "lockfile_not_prepared", "relock_failed", "edit_failed"]
+    # Path relative to the project -> SHA-256 of raw/sets/<id>/files/<path>.
+    files: dict[str, str] = {}
+    patch: str
+    patch_sha256: str
+    relock: list[Relock] = []
+    set_hash: str
+    notes: list[str] = []
+    created: datetime
+
+
 class EvidenceRef(Model):
     """One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing."""
 

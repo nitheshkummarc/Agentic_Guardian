@@ -8,6 +8,8 @@ Phase 5 (remediation, approval API, sandbox), decided while building it within D
 |---|---|
 | Plans | `steps/s5_plans.py` writes `steps/plans.json`; lowest fix from fixed versions, never a downgrade; manual plans for no fix, no single fix, no plugin, specs v1 cannot rewrite, and secrets |
 | Edits | `core/edits.py`: `json_set`, `replace_line`; `toml_set` deferred (no v1 plan edits TOML) |
+| Gates | A1 by `plan_hash`, A2 by `set_hash` through `api/routes_approval.py`; sets write-once in `raw/sets/<id>/`; latest decision stands; approval lapses on a changed plan |
+| Dependencies | FastAPI 0.165.2, uvicorn 0.55.0 pinned; `guardian ui` on 127.0.0.1 (D71) |
 
 ## v3.13 (7 Dec 2026)
 

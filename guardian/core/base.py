@@ -15,6 +15,7 @@ from guardian.core.models import (
     PluginInventory,
     PluginSignals,
     Reachability,
+    Relock,
     Secret,
     Signal,
 )
@@ -107,6 +108,10 @@ class PackageType:
     def apply(self, root: Path, plan_edits: list[Edit]) -> list[str]:
         """Apply plan edits under root and return the changed files; generic: core/edits.py kinds."""
         return edits.apply(root, plan_edits)
+
+    def refresh_lock(self, ctx: "Ctx", changed: list[str]) -> Relock:
+        """Relock in ctx.snapshot (the set's throwaway copy) after edits to changed; generic: not_run."""
+        return Relock(status="not_run", note=f"no relock for {', '.join(self.purl_types)} packages in v1")
 
     def norm_name(self, name: str) -> str:
         """Normalise a package name; generic: lowercase."""

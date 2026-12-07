@@ -7,7 +7,9 @@ from typing import Any
 from urllib.parse import unquote
 
 import pytest
+from fastapi.testclient import TestClient
 
+from guardian.api.app import create_app
 from guardian.core import config, dbcache, evidence, identity, plugins, workspace
 from guardian.core.models import PlansResult, S1Result, S2Result, S3Result, S4Result, S5Result
 from guardian.steps import (
@@ -187,6 +189,25 @@ def test_plans_invariants(runs: dict[str, Path], name: str) -> None:
         assert (p.kind == "manual") == (p.reason is not None) == (not p.edits), p.id
         if p.kind == "actionable":
             assert p.to_version is not None and all(e.file.endswith("package.json") for e in p.edits)
+
+
+@pytest.mark.parametrize("name", build.NAMES)
+def test_gate_a_invariants(runs: dict[str, Path], name: str) -> None:
+    """A1, A2 over HTTP: a changed plan_hash and a manual approve are refused; refusals write nothing."""
+    root = runs[name]
+    if not (root / "steps" / "plans.json").is_file():
+        pytest.skip("no cached database snapshot: s3 and plans did not run")
+    plans = PlansResult.model_validate_json((root / "steps" / "plans.json").read_text(encoding="utf-8")).plans
+    c = TestClient(create_app(root.parent, config.load(), plugins.discover()), base_url="http://127.0.0.1")
+    for p in plans:
+        url = f"/runs/{root.name}/plans/{p.id}/decision"
+        stale = {"plan_hash": "0" * 64, "decision": "approve", "name": "Tester"}
+        assert c.post(url, json=stale).status_code == 409, p.id
+        if p.kind == "manual":
+            body = {"plan_hash": p.plan_hash, "decision": "approve", "name": "Tester"}
+            assert c.post(url, json=body).status_code == 409, p.id
+    assert c.post(f"/runs/{root.name}/sets").status_code == 409
+    assert not (root / "approvals.json").exists()
 
 
 @pytest.mark.parametrize("name", build.NAMES)

@@ -82,6 +82,9 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-056 | fixed | 5 | remediation | Two plan mutations survived: no test had a plugin return edits with a manual reason; one mutation was mapped to a test that could not see it |
 | B-057 | fixed | 5 | remediation | npm versions sorted a prerelease above its release, so a plan could pick `1.1.6-alpha.6` where `1.1.6` was needed |
 | B-058 | fixed | 5 | remediation | Review: a history-only secret's plan said to delete it from a file; a one-line package.json was re-indented by json_set |
+| B-059 | fixed | 5 | approval API | The only-HTTP-approves scan missed a write whose file name sits in the receiver: `(run.root / APPROVALS).write_text(x)` |
+| B-060 | fixed | 5 | approval API | Five gate mutations survived: id checks, approval hash match, same-package conflict, build_set's conflict guard |
+| B-061 | fixed | 5 | approval API | The API's Host allow-list accepted `testserver`, a name only the test client needs |
 
 ## Entries
 
@@ -800,3 +803,39 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the reason must be an action the reader can take; the diff must show only what the plan changes.
 - Regression test: `tests/steps/test_s5_plans.py::test_each_secret_gets_a_manual_plan_never_an_edit`, `tests/core/test_edits.py::test_json_set_keeps_a_one_line_file_on_one_line`.
 - Prevention: the review checks every manual reason against both secret kinds (HEAD and history).
+
+## B-059: The only-HTTP-approves scan missed a write named in the receiver
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module approval API
+- Found by: `contract/test_only_http_approves.py::test_the_scan_sees_a_planted_writer` (the planted `run.root.joinpath(APPROVALS).write_text(data)` was not reported)
+- Symptom: the scan reported 1 of the 2 planted writes; a module writing approvals.json as `(run.root / APPROVALS).write_text(...)` would pass the contract test.
+- Root cause: `_approval_writes` looked for APPROVALS only in the call's arguments and keywords, while a method call carries the target path in `call.func` (the receiver).
+- Fix: the whole call node is searched (`_mentions_approvals(n)`), receiver included.
+- Why this fix: every way to name the file (argument, receiver, keyword) is inside the call node; searching the node covers all of them without listing forms.
+- Regression test: `test_the_scan_sees_a_planted_writer` (2 hits expected; 1 without the fix).
+- Prevention: each AST contract test plants every write shape it must catch and asserts the count.
+
+## B-060: Five gate mutations survived break-to-prove
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module approval API
+- Found by: break-to-prove (27 of 32 caught on the first pass)
+- Symptom: removing the run id check or the set id check in `api/routes_approval.py`, the plan_hash match in `steps/gate_a.py` `approved_plans`, the same-package branch in `conflicts`, or the conflict guard in `build_set` left the mapped tests passing.
+- Root cause: the id tests used `%2F` traversals, which Starlette decodes before routing so they match no route and never reach the checks; no test changed a plan after its approval; both same-package test plans also set the same key, so the key-clash branch hid the package branch; HTTP refuses conflicting approvals, so `build_set`'s guard was never reached.
+- Fix: id tests use names that reach the checks (`notarun` and `..` beside real `steps/` folders, set id `..`); new tests `test_a1_approval_lapses_when_the_plan_changes`, `test_same_package_through_different_keys_is_a_conflict`, `test_build_set_refuses_conflicting_plans_even_if_both_stand` (stubs `approved_plans`; no approval is written).
+- Why this fix: each check now has a case only it can refuse; the guards stay (defence in depth for plans that change after approval).
+- Regression test: the tests above; all 32 mutations fail them.
+- Prevention: id and traversal tests use inputs that survive URL decoding and routing.
+
+## B-061: The Host allow-list accepted the test client's host name
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module approval API
+- Found by: ponytail-review
+- Symptom: `api/app.py` `LOCAL_HOSTS` held `testserver` so FastAPI's TestClient passed the Host check; a LAN DNS name `testserver` pointing at an attacker's page could then reach the loopback API by DNS rebinding.
+- Root cause: test needs shaped production config in `guardian/api/app.py`.
+- Fix: `LOCAL_HOSTS` is `127.0.0.1` and `localhost`; test clients use `base_url="http://127.0.0.1"` (`tests/steps/gates_helpers.py`, `tests/steps/test_invariants.py`).
+- Why this fix: the allow-list exists to refuse every other name; tests adapt to production, not the reverse.
+- Regression test: `tests/steps/test_gates.py::test_only_local_hosts_and_json_bodies_are_served` (sends Host `testserver`, expects 400).
+- Prevention: no test-only value in `guardian/` config; review greps for `testserver`.

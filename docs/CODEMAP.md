@@ -68,6 +68,12 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Fix` | What a plugin's plan_fix returns: edits, or the reason the plan stays manual. | done |
 | `Plan` | One plan (Task 4): a package to one version through edits, or a manual plan with its reason. | done |
 | `PlansResult` | steps/plans.json: the plans s5 made from s3 (code only, R8), counts and notes. | done |
+| `Decision` | approve, reject, defer, acknowledge. | done |
+| `Approval` | One gate decision (A1 per plan, A2 per set): who decided what, on which hash, when. | done |
+| `Approvals` | approvals.json: every gate decision in order; the latest per gate and target stands. | done |
+| `Relock` | A plugin's refresh_lock result: status, the exact command flags, lockfiles rewritten, findings. | done |
+| `SetPlan` | One plan in a set, by id and the plan_hash A1 approved. | done |
+| `PlanSet` | raw/sets/<id>/set.json (A2): approved plans, stored files, combined patch, relock record, set_hash. | done |
 | `EvidenceRef` | One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing. | done |
 | `Finding` | One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path. | done |
 | `SecretFinding` | One secret in the report: the s3 secret and its s4 priority (None: not scored). | done |
@@ -154,6 +160,7 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 | `AgentTool` | A read-only tool offered to agents: name, description, JSON schema of its arguments, the function. | done |
 | `PackageType.plan_fix(ctx, name, versions, to) -> Fix` | Edits moving name from versions to to; generic: manual, no edits for this package type in v1. | done |
 | `PackageType.apply(root, plan_edits) -> list[str]` | Apply plan edits under root and return the changed files; generic: core/edits.py kinds. | done |
+| `PackageType.refresh_lock(ctx, changed) -> Relock` | Relock in ctx.snapshot (the set's throwaway copy) after edits to changed; generic: not_run. | done |
 | `PackageType.norm_name(name) -> str` | Normalise a package name; generic: lowercase. | done |
 | `PackageType.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Sort key for versions; generic: numeric parts (heuristic). | done |
 
@@ -555,13 +562,14 @@ Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
-Command line entry point: guardian run and guardian doctor (more commands arrive with their phases).
+Command line entry point: guardian run, doctor and ui (more commands arrive with their phases).
 
 | Name | Purpose | Status |
 |---|---|---|
 | `doctor_checks() -> list[sandbox.Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images. | done |
 | `cmd_doctor(_) -> int` | Print one line per check and return 1 if any failed. | done |
 | `cmd_run(args) -> int` | Run the pipeline steps built so far on the target (s1 to s5, plans, s8); print where the run folder is. | done |
+| `cmd_ui(args) -> int` | Serve the approval API for runs/ on 127.0.0.1 until stopped. | done |
 | `main(argv) -> int` | Parse argv and run the chosen command. | done |
 
 ## tests/fixtures/plugins/toyeco/__init__.py (test infrastructure)
@@ -971,3 +979,59 @@ npm plan_fix: package.json dependency edits and overrides for transitive copies,
 | `SEMVER` | A semver 2.0.0 version: core, optional prerelease and build metadata. | done |
 | `version_key(version) -> tuple[tuple[int, int \| str], ...]` | Semver 2.0.0 order: a prerelease sorts below its release (B-057); non-semver falls back to generic. | done |
 | `plan_fix(ctx, locks, name, versions, to) -> Fix` | Edit each package.json whose lockfile installs name at a listed version; else a manual reason. | done |
+
+## guardian/steps/gate_a.py
+
+Gate A support: plan conflicts, standing decisions and the A2 set (edits, one relock, diff, set_hash). Reads approvals.json; never writes it (design rule 6).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `APPROVALS`, `SETS` | `approvals.json` at the run root; sets under `raw/sets/`. | done |
+| `GateError` | A gate precondition that does not hold (no approved plans, unknown set). | done |
+| `read_approvals(run) -> Approvals` | Return approvals.json, or no decisions when the file does not exist yet. | done |
+| `standing(approvals) -> dict[tuple[str, str], Approval]` | Return the latest decision per (gate, target); later decisions replace earlier ones. | done |
+| `approved_plans(plans, approvals) -> list[Plan]` | Return actionable plans whose standing A1 decision is approve on their current plan_hash. | done |
+| `conflicts(plans) -> list[list[str]]` | Return plan id pairs that change one package: same plugin and name, or one key set two ways (D16). | done |
+| `set_hash(s) -> str` | Return the SHA-256 over plan ids and hashes, the combined patch, every file and the relock flags. | done |
+| `set_dir(run, set_id) -> Path` | Return raw/sets/<id>/ (write-once set record, patch and files). | done |
+| `read_set(run, set_id) -> PlanSet` | Return raw/sets/<id>/set.json; GateError when the set does not exist. | done |
+| `stored_hash(run, s) -> str` | Recompute set_hash from the stored patch and files, so an edited file on disk changes it. | done |
+| `_next_id(run) -> str` | Return the next free set id A0001, A0002, ... | done |
+| `_copy_src(src, dest)` | Copy the snapshot without .git into a fresh throwaway folder. | done |
+| `_diff(src, work, rels) -> str` | Return one unified diff of every changed file, a/ and b/ prefixed like git. | done |
+| `build_set(run, cfg, registry) -> PlanSet` | Build the next set from A1-approved plans: apply edits, relock once per plugin, store files, diff. | done |
+
+## guardian/api/__init__.py
+
+HTTP API: Gate A approval routes (phase 5); run routes come in phase 7.
+
+## guardian/api/app.py
+
+FastAPI app for local use: the Gate A routes, bound to one runs folder, config and plugin registry.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `LOCAL_HOSTS` | Host header allow-list (DNS rebinding): 127.0.0.1 and localhost only. | done |
+| `create_app(runs_dir, cfg, registry) -> FastAPI` | Return the app serving runs_dir; config and plugins load from the defaults when not given. | done |
+
+## guardian/api/routes_approval.py
+
+Gate A1 and A2 routes: the only code that records an approval (design rule 6), each with an audit event.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `RUN_ID`, `_LOCK` | Run id format; one writer at a time (sync routes run in a thread pool). | done |
+| `Body` | Common decision fields: unknown fields refused, a non-blank name required. | done |
+| `Body._named(v) -> str` | Refuse a blank name: every approval carries who made it. | done |
+| `PlanDecision` | A1: decide one plan by the plan_hash the reviewer saw. | done |
+| `SetDecision` | A2: decide one set by the set_hash the reviewer saw. | done |
+| `_run(request, run_id) -> Run` | Return the run, 404 for a malformed or unknown id (no path from the URL reaches the disk). | done |
+| `_plans(run) -> list[Plan]` | Return steps/plans.json plans; 409 when the plan step has not run. | done |
+| `_record(run, gate, target, digest, decision, by) -> Approval` | Append the decision to approvals.json and the audit chain. | done |
+| `gates(run_id, request)` GET `/runs/{id}/gates` | Return plans, conflicts, standing decisions and sets: what A1 and A2 show. | done |
+| `decide_plan(...)` POST `/runs/{id}/plans/{pid}/decision` | A1: record a decision on one plan; refused for a changed hash, a manual approve or a conflict. | done |
+| `make_set(...)` POST `/runs/{id}/sets` | Build the A2 set from the A1-approved plans (not an approval); its status says if A2 may approve it. | done |
+| `get_set(...)` GET `/runs/{id}/sets/{sid}` | Return one set with its combined diff (lockfile included) and set_hash. | done |
+| `decide_set(...)` POST `/runs/{id}/sets/{sid}/decision` | A2: record a decision on a set; refused for a changed set, an unprepared lockfile or a withdrawn A1. | done |
+| `_set(run, set_id) -> PlanSet` | Return the set, 404 for a malformed or unknown id. | done |
+| `_set_view(run, s) -> dict` | Return the set record with its patch text. | done |

@@ -69,3 +69,67 @@ Checked with no finding: plans read no agent output (R8: only s3, s2 and the plu
 ### git
 
 `git status --porcelain` before the commit: `README.md`, `docs/` (BUGS, CHANGELOG, CODEMAP, DESIGN, PHASES, verification/phase-5), `guardian/cli.py`, `guardian/core/base.py`, `guardian/core/models.py`, `guardian/core/edits.py`, `guardian/packages/npm/__init__.py`, `guardian/packages/npm/remedy.py`, `guardian/steps/s5_plans.py`, `results/17-remediation/summary.md`, `tests/expected/npm-app.toml`, tests (`core/test_edits.py`, `packages/npm/test_remedy.py`, `steps/test_s5_plans.py`, `steps/test_invariants.py`, `steps/test_s3_risks.py`, `steps/test_s4_prioritise.py`). No path outside the workspace changed.
+
+## Module: approval API (2026-12-07)
+
+Contents: `guardian/api/app.py` (FastAPI app, Host allow-list), `guardian/api/routes_approval.py` (A1, A2, the only approval writer), `guardian/steps/gate_a.py` (conflicts, standing decisions, sets, `set_hash`), hook `PackageType.refresh_lock`, models `Decision`, `Approval`, `Approvals`, `Relock`, `SetPlan`, `PlanSet`, `guardian ui`, fastapi 0.165.2 and uvicorn 0.55.0 (D71), the Gate A stage invariant. Design v3.14.
+
+### Probe before code
+
+| Probe | Result |
+|---|---|
+| PyPI JSON for fastapi, uvicorn, starlette (2026-12-07) | fastapi 0.165.2 (MIT), uvicorn 0.55.0 (BSD-3-Clause), starlette 1.10.0; all `requires_python >=3.11`. `uv tree`: fastapi also pulls `opentelemetry-api` 1.46.1 (API only) |
+| Starlette routing of `%2F` in a path parameter | decoded before routing: `/runs/..%2Fx/gates` matches no route (404 from the router); ids without a slash (`notarun`, `%2E%2E`) do reach the handlers (B-060) |
+| TestClient with a non-JSON body | 422, nothing recorded |
+
+### Tests (DESIGN.md sections 3 Task 4, 9, 11)
+
+| Promise | Test | Result |
+|---|---|---|
+| A1 by `plan_hash` with a name and an audit event; changed hash refused; names required; latest decision stands; approval lapses when the plan changes | `steps/test_gates.py` (A1 tests) | PASS |
+| A2 by `set_hash`; set holds approved edits, one relock, files and diff; wrong hash, edited file, withdrawn A1, unprepared lockfile refused; sets numbered and write-once; failures recorded as statuses | `steps/test_gates.py` (A2 tests, `test_set_hash_covers_plans_patch_files_and_flags`) | PASS |
+| Ids that are not run or set ids, foreign Host, non-JSON bodies | `::test_unknown_or_malformed_ids_are_404`, `::test_only_local_hosts_and_json_bodies_are_served` | PASS |
+| Conflicts (D16): same package flagged, one file not; only one of two approved | `steps/test_conflict.py` (6 tests) | PASS |
+| Manual plans acknowledged only, never approved, never in a set | `steps/test_manual_plans.py` (5 tests) | PASS |
+| Only `routes_approval.py` records approvals (design rule 6) | `contract/test_only_http_approves.py` (AST scan with planted writers, behaviour) | PASS |
+| A1, A2 stage invariant on all 9 fixtures | `steps/test_invariants.py::test_gate_a_invariants` (stale hash and manual approve refused over HTTP, no set without approvals, nothing written) | PASS |
+
+### Break-to-prove
+
+33 mutations over every refusal in the routes, the Host check, name and extra-field checks, the audit write, standing decisions, the approval hash match, both conflict branches, each `set_hash` field, set status rules, numbering, the throwaway copy and the stored-file hash. First pass 27 of 32 (B-060); after tightening 32 of 32, plus the B-061 mutation: 33 of 33.
+
+### Static checks and suite
+
+| Check | Result |
+|---|---|
+| `uv run ruff check guardian tests`, `ruff format --check` | clean |
+| `uv run mypy guardian/` | no issues in 64 source files |
+| `uv run pytest` | 916 passed (525 s); one warning from Starlette's test client (`httpx2` suggested), not from our code |
+
+### Full module check (workflow 7b)
+
+| Check | Result |
+|---|---|
+| Each output | goof: `GET /gates` read against `steps/plans.json` (102 plans, hashes equal); on the copy, `approvals.json`, `audit.jsonl` (chain intact), `raw/sets/A0001/set.json`, `patch.diff` and `files/package.json` opened: the diff is exactly the four approved plans' edits |
+| Each test | promise docstrings; no network; break-to-prove above |
+| Dead and duplicate code | no duplicates; new candidates are FastAPI route handlers and the pydantic validator (called by the framework through decorators), plus the known pytest and HTMLParser hooks |
+| Leakage | Gitleaks over the files to commit: 0; over history: 1 (the known B-038 placeholder). Text scan: 0 hits in 300 files |
+| Root cause | B-059 (`contract/test_only_http_approves._approval_writes`), B-060 (five tests), B-061 (`api/app.py` `LOCAL_HOSTS`) |
+
+### Review (ponytail-review checklist on the diff)
+
+| Finding | Case | Fix |
+|---|---|---|
+| Test host name in production config | `testserver` accepted by the Host check | B-061 |
+| A plugin error in `apply` would surface as HTTP 500 | a plugin raising anything but `EditError` | `apply` through `pipeline.safe()` (design rule 5), `edit_failed` with the error |
+| Approval readable but lapsing silently | plan re-planned after approval | approval holds for its `plan_hash` only; test added |
+
+Checked with no finding: decisions are written under one lock (FastAPI runs sync routes in threads); a set build holds that lock while relocking, acceptable for one local user; no path from the URL reaches the disk without the id patterns; the server binds 127.0.0.1 only.
+
+### End-to-end result
+
+`results/18-approval-api/summary.md`: on the real goof run read and refusals only (stale hash 409, foreign Host 400, empty set 409, no `approvals.json`); on a copy the full flow (4 A1 approvals, manual approve refused, acknowledge, set A0001 `lockfile_not_prepared`, A2 approve refused, A2 reject recorded, audit chain intact).
+
+### git
+
+`git status --porcelain` before the commit: `README.md`, `docs/` (BUGS, CHANGELOG, CODEMAP, DESIGN, verification/phase-5), `guardian/cli.py`, `guardian/core/base.py`, `guardian/core/models.py`, `guardian/api/` (`__init__.py`, `app.py`, `routes_approval.py`), `guardian/steps/gate_a.py`, `pyproject.toml`, `uv.lock`, `requirements.txt`, `results/18-approval-api/summary.md`, tests (`steps/test_gates.py`, `steps/test_conflict.py`, `steps/test_manual_plans.py`, `steps/gates_helpers.py`, `steps/test_invariants.py`, `contract/test_only_http_approves.py`). No path outside the workspace changed.

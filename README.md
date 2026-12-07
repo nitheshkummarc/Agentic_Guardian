@@ -37,6 +37,18 @@ The integrity check asks the configured registry (`[registries] npm`) once per p
 
 **Fix plans (after s5).** `steps/plans.json` holds one plan per vulnerable package: the lowest published fixed version, never below an installed one, that fixes every advisory with a fix (from the scanners' fixed versions; the sandbox rescan confirms it), the advisories with no fix, a flag when the major version changes, and the edits. npm plans change `package.json`: a direct dependency's version when its own installed copy is vulnerable (keeping `^` or `~`), and `overrides` for copies installed under other packages (`"$name"` when a direct dependency sets the version); versions compare in semver order, so a prerelease never stands in for its release. A plan stays manual, with its reason, when no fix is published, no single version fixes every advisory, the spec is not a plain registry version (git, tag, range, alias), the package type has no plugin edits in v1, or the finding is a secret (rotate it at the issuer; history is never rewritten). Each plan carries a `plan_hash` over its intent; plans are made by code and never read agent output.
 
+**Approval gates (A1, A2).** Plans change nothing until a named person approves them over HTTP. Start the local API with `uv run guardian ui` (127.0.0.1:8765 only; no login, so it never listens on other interfaces), then:
+
+```
+GET  /runs/<id>/gates                         plans with plan_hash, conflicts, standing decisions, sets
+POST /runs/<id>/plans/<plan>/decision         {"plan_hash": "...", "decision": "approve|reject|defer|acknowledge", "name": "..."}
+POST /runs/<id>/sets                          build the set from the approved plans: edits, one relock, combined diff, set_hash
+GET  /runs/<id>/sets/<set>                    the set with its diff (lockfile included)
+POST /runs/<id>/sets/<set>/decision           {"set_hash": "...", "decision": "approve|reject", "name": "..."}
+```
+
+A1 is refused when the `plan_hash` differs from the stored plan, for anything but `acknowledge` on a manual plan, and for a plan that changes the same package as an approved one. A2 is refused when the `set_hash` differs (also when a stored set file was edited), when the set lockfile was not prepared (the relock runs only in the Docker sandbox, so without Docker no set can be approved), or when a plan in the set is no longer approved. Every decision is appended to `approvals.json` and to the hash-chained `audit.jsonl`; the latest decision per plan or set stands. Only `guardian/api/routes_approval.py` writes approvals (`tests/contract/test_only_http_approves.py`).
+
 KEV and EPSS are fetched at most once a day into `.cache/intel/<date>/` (`[intel] cache_days`); EPSS is asked only for CVEs not cached yet. If a feed is off or unreachable, s4 still scores every finding, uses the exploitability prior and reports `inconclusive`.
 
 Vulnerability databases live in `.cache/db/<date>/` and are shared by all runs. The first run of a day with no snapshot newer than `[scanners] db_max_age_days` downloads the Grype database (about 3.6 GB) and the OSV databases for the ecosystems the target uses; later runs reuse it offline. OSV-Scanner always runs with `--no-resolve` and `--no-call-analysis all`, so it neither resolves dependencies over the network nor builds the analysed code. A snapshot is deleted only when a newer one is created and no run in `runs/` names it.

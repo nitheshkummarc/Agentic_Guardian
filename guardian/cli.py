@@ -1,4 +1,4 @@
-"""Command line entry point: guardian run and guardian doctor (more commands arrive with their phases)."""
+"""Command line entry point: guardian run, doctor and ui (more commands arrive with their phases)."""
 
 import argparse
 import shutil
@@ -84,6 +84,17 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if res.status == inv.status == vul.status == pri.status == "ok" else 1
 
 
+def cmd_ui(args: argparse.Namespace) -> int:
+    """Serve the approval API for runs/ on 127.0.0.1 until stopped."""
+    import uvicorn
+
+    from guardian.api.app import create_app
+
+    # Loopback only: the API records approvals and has no login.
+    uvicorn.run(create_app(cfg=config.load(args.config)), host="127.0.0.1", port=args.port, log_level="info")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse argv and run the chosen command."""
     ap = argparse.ArgumentParser(prog="guardian", description="Supply-chain analysis for a repository.")
@@ -100,6 +111,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--base-ref", help="earlier ref to compare against (change rules)")
     run.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")
     run.set_defaults(func=cmd_run)
+    ui = sub.add_parser("ui", help="serve the approval API (Gates A1, A2) on 127.0.0.1")
+    ui.add_argument("--port", type=int, default=8765, help="local port (default 8765)")
+    ui.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")
+    ui.set_defaults(func=cmd_ui)
     args = ap.parse_args(argv)
     return int(args.func(args))
 
