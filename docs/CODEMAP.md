@@ -74,6 +74,9 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Relock` | A plugin's refresh_lock result: status, the exact command flags, lockfiles rewritten, findings. | done |
 | `SetPlan` | One plan in a set, by id and the plan_hash A1 approved. | done |
 | `PlanSet` | raw/sets/<id>/set.json (A2): approved plans, stored files, combined patch, relock record, set_hash. | done |
+| `Verdict` | VERIFIED, PARTIAL, FAILED (Task 5). | done |
+| `S6Check` | One s6 check (set_hash, apply, install, build, test, rescan): its state, detail and log. | done |
+| `S6Result` | steps/s6.json: the set validated, each check, the code verdict, the before and after comparison, per-plan retries. | done |
 | `EvidenceRef` | One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing. | done |
 | `Finding` | One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path. | done |
 | `SecretFinding` | One secret in the report: the s3 secret and its s4 priority (None: not scored). | done |
@@ -161,6 +164,8 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 | `PackageType.plan_fix(ctx, name, versions, to) -> Fix` | Edits moving name from versions to to; generic: manual, no edits for this package type in v1. | done |
 | `PackageType.apply(root, plan_edits) -> list[str]` | Apply plan edits under root and return the changed files; generic: core/edits.py kinds. | done |
 | `PackageType.refresh_lock(ctx, changed) -> Relock` | Relock in ctx.snapshot (the set's throwaway copy) after edits to changed; generic: not_run. | done |
+| `PackageType.test_plan(ctx) -> list[SandboxPlan]` | s6 commands per project in ctx.snapshot (the applied copy); generic: none, checks not_run. | done |
+| `SandboxPlan` | What s6 runs for one project: image key in tools.lock, install, optional build and tests, a warning. | done |
 | `PackageType.norm_name(name) -> str` | Normalise a package name; generic: lowercase. | done |
 | `PackageType.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Sort key for versions; generic: numeric parts (heuristic). | done |
 
@@ -547,7 +552,7 @@ Phase 0 tool probe: run each pinned tool on each built fixture with our configs;
 
 ## guardian/core/sandbox.py
 
-Docker checks for guardian doctor: CLI present, daemon reachable, user permitted, pinned images pulled. The hardened `docker run` arrives in phase 5.
+Docker: doctor checks (CLI, daemon, permissions, pinned pulls) and the hardened docker run (s6, relock).
 
 | Name | Purpose | Status |
 |---|---|---|
@@ -555,6 +560,12 @@ Docker checks for guardian doctor: CLI present, daemon reachable, user permitted
 | `find_docker() -> Path \| None` | Return the docker CLI on PATH, or None | done |
 | `_docker_env() -> dict` | Pass DOCKER_HOST through when set, since the clean env otherwise drops how to reach the daemon | done |
 | `docker_checks(images, docker, run) -> list[Check]` | Check the docker CLI, the daemon and each pinned image pull, stopping at the first blocking failure | done |
+| `WORK`, `USER`, `TMPFS`, `SOCKET_PARTS`, `DOCKER_RUN_ERROR` | Container mount point, non-root uid:gid, the writable tmpfs, refused mount sources, docker run's own error code 125 | done |
+| `Box` | One sandboxed command: tools.lock image key, argv, network on or off, folder under /work, env. | done |
+| `BoxResult` | A sandboxed command's outcome: pass, fail or not_run, a one-line note, the log, whether it ran. | done |
+| `Boxer` | The runner type s6 and relocks take (`run_box`, or a scripted one in tests). | done |
+| `docker_cmd(docker, image, box, work, limits) -> list[str]` | Return the hardened docker run argv for box with work mounted at /work (DESIGN.md section 9, D46). | done |
+| `run_box(box, work, limits, docker, run, images) -> BoxResult` | Run box in the hardened container; not_run "Docker not installed" without a docker CLI. | done |
 
 ## guardian/packages/__init__.py
 
@@ -562,13 +573,14 @@ Ecosystem plugin folders; empty in phase 1 (DESIGN.md section 5: may be empty).
 
 ## guardian/cli.py
 
-Command line entry point: guardian run, doctor and ui (more commands arrive with their phases).
+Command line entry point: guardian run, step, doctor and ui (more commands arrive with their phases).
 
 | Name | Purpose | Status |
 |---|---|---|
 | `doctor_checks() -> list[sandbox.Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images. | done |
 | `cmd_doctor(_) -> int` | Print one line per check and return 1 if any failed. | done |
-| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target (s1 to s5, plans, s8); print where the run folder is. | done |
+| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target (s1 to s5, plans, s6 not_run until A2, s8); print where the run folder is. | done |
+| `cmd_step(args) -> int` | Run s6 on an A2-approved set of an existing run, then refresh the report; exit 0 only for VERIFIED. | done |
 | `cmd_ui(args) -> int` | Serve the approval API for runs/ on 127.0.0.1 until stopped. | done |
 | `main(argv) -> int` | Parse argv and run the chosen command. | done |
 
@@ -624,7 +636,7 @@ Registry metadata and archives through core/http.py, cached, checked against reg
 
 ## guardian/packages/npm/__init__.py
 
-npm plugin: lockfile inventory, signals, .npmrc leaks, registry archive refs, reachability, plans.
+npm plugin: lockfile inventory, signals, .npmrc leaks, archive refs, reachability, plans, sandbox.
 
 | Name | Purpose | Status |
 |---|---|---|
@@ -639,6 +651,8 @@ npm plugin: lockfile inventory, signals, .npmrc leaks, registry archive refs, re
 | `Npm.reachability(ctx, components) -> dict[str, Reachability]` | Import search over the app's own source files. | done |
 | `Npm.plan_fix(ctx, name, versions, to) -> Fix` | package.json dependency edits, overrides for transitive copies. | done |
 | `Npm.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Semver order: prereleases below their release. | done |
+| `Npm.refresh_lock(ctx, changed) -> Relock` | npm install --package-lock-only in the sandbox, .npmrc moved aside, scripts off. | done |
+| `Npm.test_plan(ctx) -> list[SandboxPlan]` | npm ci with scripts off, build when scripted, npm test offline when written. | done |
 | `Npm.agent_tools(ctx) -> list[AgentTool]` | find_imports and find_call_sites over the app's own source files. | done |
 | `Npm.vendor_dirs` | `node_modules`, `bower_components`. | done |
 
@@ -1035,3 +1049,39 @@ Gate A1 and A2 routes: the only code that records an approval (design rule 6), e
 | `decide_set(...)` POST `/runs/{id}/sets/{sid}/decision` | A2: record a decision on a set; refused for a changed set, an unprepared lockfile or a withdrawn A1. | done |
 | `_set(run, set_id) -> PlanSet` | Return the set, 404 for a malformed or unknown id. | done |
 | `_set_view(run, s) -> dict` | Return the set record with its patch text. | done |
+
+## guardian/packages/npm/sandbox.py
+
+npm in the sandbox: .npmrc moved aside, relock with scripts off, npm ci, optional build, offline tests.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `IMAGE`, `SKIP_DIRS`, `NO_TEST`, `REGISTRY_LINE`, `ENV` | tools.lock image key; folders never holding a project; npm's default test script; registry lines in .npmrc; container env on the tmpfs | done |
+| `_registry(ctx) -> str` | Return the configured npm registry URL. | done |
+| `_flags(ctx) -> tuple[str, ...]` | Flags on every npm run: configured registry, no user config, no scripts, no audit or fund calls. | done |
+| `move_npmrc(root) -> list[str]` | Move every .npmrc under root out of the tree; return findings naming each file and registry host. | done |
+| `_lockfile(root, folder) -> str` | Return the lockfile npm writes in folder: npm-shrinkwrap.json when present, else package-lock.json. | done |
+| `refresh_lock(ctx, changed, box) -> Relock` | Relock each changed package.json folder once in the sandbox (network on, scripts off). | done |
+| `test_plans(ctx) -> list[SandboxPlan]` | One plan per package.json beside a lockfile: npm ci, build when scripted, npm test when written. | done |
+
+## guardian/steps/s6_sandbox.py
+
+s6 sandbox: apply the A2-approved set as is, install, build, test, rescan on s3's snapshot; code verdict. Writes steps/s6.json; never regenerates the lockfile (D38); a missing snapshot is not_run, no other (D20).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `verdict(checks) -> Verdict` | FAILED if any check fails; PARTIAL if any is not_run or warn, or there are none; else VERIFIED. | done |
+| `Comparison` | Before and after advisories: fixed only when a tool that reported it before ran after (D21). | done |
+| `_package(purl) -> tuple` | Return (type, namespace, normalised name): the package without its version. | done |
+| `compare(before, after, ran_after) -> Comparison` | Match s3 vulnerabilities to rescan records by package and any shared advisory id. | done |
+| `_refuse(run, res, why) -> S6Result` | Write s6 as not_run with the reason; nothing was installed or scanned. | done |
+| `_finish(run, res) -> S6Result` | Write steps/s6.json and record the status; the verdict leads the notes the report shows. | done |
+| `_approved(run, s) -> str \| None` | Return why the set may not run; None when A2 approved this set_hash and the files still match it. | done |
+| `apply_set(run, s, dest) -> S6Check` | Fresh copy of the snapshot plus the set's stored files byte for byte; fail when any copy differs. | done |
+| `run_plan(run, cfg, plan, work, tag, expected, box) -> list[S6Check]` | Install (network on, scripts off), optional build, tests (network off); logs in raw/sandbox/. | done |
+| `install_and_test(run, cfg, registry, names, work, tag, expected, box)` | Each plugin's sandbox plans on work: install, build, tests; not_run when a plugin has none. | done |
+| `retry_each(run, cfg, registry, plans, tag, box) -> dict[str, Verdict]` | After FAILED: each plan alone with its own relocked lockfile (never shipped, no approval). | done |
+| `rescan(run, cfg, s3, scan_dir, tag)` | Scan the applied copy with Syft, Grype and OSV-Scanner on s3's recorded snapshot only. | done |
+| `_rescan_check(base, cmp, targeted) -> S6Check` | Fail when a targeted advisory remains; warn when one is unconfirmed or a new advisory appears. | done |
+| `validate(run, cfg, registry, set_id, box) -> S6Result` | Run s6 for one set: refuse unless A2 approved its exact hash; otherwise checks, comparison, verdict. | done |
+| `not_run(run, why) -> S6Result` | Record s6 as not_run with the reason (no approved set, Docker missing). | done |

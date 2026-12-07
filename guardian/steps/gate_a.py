@@ -170,6 +170,7 @@ def build_set(run: Run, cfg: dict[str, Any], registry: Registry) -> PlanSet:
         if relock.status != "ok" and s.status == "prepared":
             s.status = "lockfile_not_prepared" if relock.status == "not_run" else "relock_failed"
         s.notes += [f"{name} relock {relock.status}: {relock.note}"] if relock.note else []
+        s.notes += relock.findings
     root = set_dir(run, set_id)
     patch = _diff(src, work, sorted(changed))
     run.write_raw(f"{SETS}/{set_id}/patch.diff", patch.encode("utf-8"))

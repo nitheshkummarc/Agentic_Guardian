@@ -1,11 +1,11 @@
-"""Command line entry point: guardian run, doctor and ui (more commands arrive with their phases)."""
+"""Command line entry point: guardian run, step, doctor and ui (more commands arrive with their phases)."""
 
 import argparse
 import shutil
 import sys
 from pathlib import Path
 
-from guardian.core import binaries, config, plugins, proc, sandbox
+from guardian.core import binaries, config, plugins, proc, sandbox, workspace
 from guardian.steps import (
     s1_intake,
     s2_inventory,
@@ -13,6 +13,7 @@ from guardian.steps import (
     s4_prioritise,
     s5_investigate,
     s5_plans,
+    s6_sandbox,
     s8_report,
 )
 
@@ -77,11 +78,31 @@ def cmd_run(args: argparse.Namespace) -> int:
         f"  plans {pl.status}: {pl.counts.get('actionable', 0)} actionable,"
         f" {pl.counts.get('manual', 0)} manual ({pl.counts['secret']} secrets), {pl.counts['major']} major"
     )
+    why = "waiting for Gate A2: no set approved yet" + (
+        "; Docker not installed" if sandbox.find_docker() is None else ""
+    )
+    s6 = s6_sandbox.not_run(run, why)
+    print(f"  s6 {s6.status}: {why}")
     rep = s8_report.report(run)
     print(f"  s8 {rep.status}: {', '.join(str(run.root / f) for f in rep.files)}")
     for note in res.notes + inv.notes + vul.notes + pri.notes + inv5.notes + pl.notes:
         print(f"  note: {note}")
     return 0 if res.status == inv.status == vul.status == pri.status == "ok" else 1
+
+
+def cmd_step(args: argparse.Namespace) -> int:
+    """Run s6 on an A2-approved set of an existing run, then refresh the report; exit 0 only for VERIFIED."""
+    cfg = config.load(args.config)
+    run = workspace.open_run(workspace.RUNS, args.run)
+    reg = plugins.discover(enabled=cfg["plugins"]["enabled"], disabled=cfg["plugins"]["disabled"])
+    res = s6_sandbox.validate(run, cfg, reg, args.set)
+    print(f"s6 {res.status}: set {res.set}, verdict {res.verdict}")
+    for c in res.checks:
+        print(f"  {c.name:9} {c.status:8} {c.detail}")
+    for note in res.notes:
+        print(f"  note: {note}")
+    s8_report.report(run)
+    return 0 if res.verdict == "VERIFIED" else 1
 
 
 def cmd_ui(args: argparse.Namespace) -> int:
@@ -111,6 +132,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--base-ref", help="earlier ref to compare against (change rules)")
     run.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")
     run.set_defaults(func=cmd_run)
+    step = sub.add_parser("step", help="run one step on an existing run (s6: validate an A2-approved set)")
+    step.add_argument("name", choices=["s6"], help="the step; s6 is the only step run on its own so far")
+    step.add_argument("--run", required=True, help="run id under runs/")
+    step.add_argument("--set", required=True, help="set id approved at A2, e.g. A0001")
+    step.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")
+    step.set_defaults(func=cmd_step)
     ui = sub.add_parser("ui", help="serve the approval API (Gates A1, A2) on 127.0.0.1")
     ui.add_argument("--port", type=int, default=8765, help="local port (default 8765)")
     ui.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")

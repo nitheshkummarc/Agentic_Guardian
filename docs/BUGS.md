@@ -85,6 +85,8 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-059 | fixed | 5 | approval API | The only-HTTP-approves scan missed a write whose file name sits in the receiver: `(run.root / APPROVALS).write_text(x)` |
 | B-060 | fixed | 5 | approval API | Five gate mutations survived: id checks, approval hash match, same-package conflict, build_set's conflict guard |
 | B-061 | fixed | 5 | approval API | The API's Host allow-list accepted `testserver`, a name only the test client needs |
+| B-062 | fixed | 5 | sandbox | Two sandbox mutations survived: a rejected A2 set was never tested; a node_modules skip in move_npmrc had no case |
+| B-063 | fixed | 5 | sandbox | s6 rescan reported "no scanner ran" when the run folder was given as a relative path |
 
 ## Entries
 
@@ -839,3 +841,27 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the allow-list exists to refuse every other name; tests adapt to production, not the reverse.
 - Regression test: `tests/steps/test_gates.py::test_only_local_hosts_and_json_bodies_are_served` (sends Host `testserver`, expects 400).
 - Prevention: no test-only value in `guardian/` config; review greps for `testserver`.
+
+## B-062: Two sandbox mutations survived break-to-prove
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module sandbox
+- Found by: break-to-prove (first pass)
+- Symptom: removing `a.decision != "approve"` from `steps/s6_sandbox.py` `_approved` left `test_s6_refuses_a_set_not_approved_at_a2` passing; removing the `node_modules` skip in `packages/npm/sandbox.py` `move_npmrc` left the relock tests passing.
+- Root cause: the refusal test had a set with no A2 decision at all, never a rejected one; the skip guarded `.npmrc` files under `node_modules`, which npm never reads, so no behaviour depended on it.
+- Fix: the refusal test also rejects the set through HTTP and expects the same refusal; the skip was deleted (moving every `.npmrc` out of the throwaway copy is simpler and at least as safe). The gate test for "no Docker" now pins the npm relock's own reason, and `test_set_notes_carry_the_relock_findings` covers the findings reaching the set notes.
+- Why this fix: a check no input can observe is either tested with the input that needs it or removed.
+- Regression test: the tests above; 37 of 37 sandbox mutations fail them.
+- Prevention: each refusal test covers every standing decision that must be refused (none, reject).
+
+## B-063: s6 rescan found no scanner run for a relative run folder
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module sandbox
+- Found by: manual run (scripted-Docker s6 on a copy of the goof run, `results/19-sandbox/`)
+- Symptom: rescan `not_run` "no scanner ran on the applied copy"; by hand, OSV-Scanner exit 127 "failed to resolve path ... .cache\proc\p-...\.cache\e2e-s6\..." and Syft exit 1.
+- Root cause: `steps/s6_sandbox.py` `rescan` passed `scan_dir` to `core/scanners.py` as given; every scanner runs from an empty working folder under `.cache/proc/` (`core/proc.py`), so a relative path resolved inside that folder. `guardian` itself always passes the absolute `runs/`, but the API and tests accept any runs folder.
+- Fix: `rescan` resolves `scan_dir` before calling the scanners.
+- Why this fix: the scanner wrappers' contract is absolute paths (as s3 gets from `workspace.RUNS`); s6 is the caller that can receive another root.
+- Regression test: the scripted-Docker run on a relative-free copy now rescans (36 targeted findings still reported, verdict FAILED, as the scripted relock does not regenerate the lockfile); unit tests stub `rescan`.
+- Prevention: paths handed to `core/scanners.py` are resolved first.

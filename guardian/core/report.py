@@ -23,6 +23,7 @@ from guardian.core.models import (
     S3Result,
     S4Result,
     S5Result,
+    S6Result,
     Score,
     SecretFinding,
     Signal,
@@ -77,8 +78,8 @@ def build(run: workspace.Run) -> Report:
     meta = RunMeta.model_validate_json(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else None
     s1, s2 = _load(run, "s1", S1Result), _load(run, "s2", S2Result)
     s3, s4 = _load(run, "s3", S3Result), _load(run, "s4", S4Result)
-    s5 = _load(run, "s5", S5Result)
-    notes = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5}
+    s5, s6 = _load(run, "s5", S5Result), _load(run, "s6", S6Result)
+    notes = {"s1": s1, "s2": s2, "s3": s3, "s4": s4, "s5": s5, "s6": s6}
     steps = [
         StepLine(
             step=n,

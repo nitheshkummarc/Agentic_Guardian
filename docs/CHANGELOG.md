@@ -10,6 +10,8 @@ Phase 5 (remediation, approval API, sandbox), decided while building it within D
 | Edits | `core/edits.py`: `json_set`, `replace_line`; `toml_set` deferred (no v1 plan edits TOML) |
 | Gates | A1 by `plan_hash`, A2 by `set_hash` through `api/routes_approval.py`; sets write-once in `raw/sets/<id>/`; latest decision stands; approval lapses on a changed plan |
 | Dependencies | FastAPI 0.165.2, uvicorn 0.55.0 pinned; `guardian ui` on 127.0.0.1 (D71) |
+| Sandbox | `core/sandbox.py` hardened `docker run` (non-root, read-only root plus tmpfs, cap-drop ALL, no-new-privileges, limits, no pull, one bind mount, no socket, digest-pinned image); exit 125 and no Docker are `not_run` |
+| s6 | `guardian step s6`: set_hash refusal, files byte for byte, install, build, tests offline, rescan on s3's snapshot, code verdict, per-plan retries after FAILED; `guardian run` records s6 `not_run` with the reason |
 
 ## v3.13 (7 Dec 2026)
 

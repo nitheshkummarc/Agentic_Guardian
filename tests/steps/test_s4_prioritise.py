@@ -478,7 +478,7 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
     from types import SimpleNamespace
 
     from guardian import cli
-    from guardian.core.models import Consent, PlansResult, S1Result, Source
+    from guardian.core.models import Consent, PlansResult, S1Result, S6Result, Source
 
     s1 = S1Result(
         status="ok",
@@ -514,6 +514,7 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
         "plans",
         lambda run, cfg, reg: PlansResult(status="ok", counts={"secret": 0, "major": 0}),
     )
+    monkeypatch.setattr(cli.s6_sandbox, "not_run", lambda run, why: S6Result(status="not_run", notes=[why]))
     monkeypatch.setattr(
         cli.s5_investigate,
         "investigate",

@@ -53,6 +53,23 @@ class AgentTool:
     run: Callable[["Ctx", Mapping[str, Any]], ToolOut]
 
 
+@dataclass(frozen=True)
+class SandboxPlan:
+    """What s6 runs for one project: image key in tools.lock, install, optional build and tests, a warning."""
+
+    image: str
+    install: tuple[str, ...]
+    build: tuple[str, ...] | None
+    test: tuple[str, ...] | None
+    # Project folder under /work; "" is the root.
+    workdir: str = ""
+    env: tuple[tuple[str, str], ...] = ()
+    # Install passes but needs a caveat (install scripts skipped): the check is warn.
+    warn: str | None = None
+    # Why test is None, shown on the not_run test check.
+    no_test: str | None = None
+
+
 class PackageType:
     """Base for every ecosystem plugin; each hook here is the fallback a plugin may override."""
 
@@ -112,6 +129,10 @@ class PackageType:
     def refresh_lock(self, ctx: "Ctx", changed: list[str]) -> Relock:
         """Relock in ctx.snapshot (the set's throwaway copy) after edits to changed; generic: not_run."""
         return Relock(status="not_run", note=f"no relock for {', '.join(self.purl_types)} packages in v1")
+
+    def test_plan(self, ctx: "Ctx") -> list[SandboxPlan]:
+        """s6 commands per project in ctx.snapshot (the applied copy); generic: none, checks not_run."""
+        return []
 
     def norm_name(self, name: str) -> str:
         """Normalise a package name; generic: lowercase."""

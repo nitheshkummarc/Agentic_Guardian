@@ -512,6 +512,40 @@ class PlanSet(Model):
     created: datetime
 
 
+Verdict = Literal["VERIFIED", "PARTIAL", "FAILED"]
+
+
+class S6Check(Model):
+    """One s6 check (set_hash, apply, install, build, test, rescan): its state, detail and log."""
+
+    name: str
+    status: Literal["pass", "warn", "fail", "not_run"]
+    detail: str
+    # raw/sandbox/<set>-<n>-<plugin><i>-<check>.log, relative to the run; None when nothing ran.
+    log: str | None = None
+
+
+class S6Result(Model):
+    """steps/s6.json: the set validated, each check, the code verdict and the before and after comparison."""
+
+    status: StepStatus
+    set: str | None = None
+    set_hash: str | None = None
+    checks: list[S6Check] = []
+    # None when s6 did not run (no approved set, refused).
+    verdict: Verdict | None = None
+    snapshot: str | None = None
+    # Finding ids (V...) from s3: fixed only when a tool that reported it ran after (D21).
+    fixed: list[str] = []
+    remaining: list[str] = []
+    unconfirmed: list[str] = []
+    # "purl advisory" reported after but not before.
+    new: list[str] = []
+    # After FAILED: each plan alone with its own lockfile (never shipped), plan id to verdict (Task 5).
+    retries: dict[str, Verdict] = {}
+    notes: list[str] = []
+
+
 class EvidenceRef(Model):
     """One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing."""
 

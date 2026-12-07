@@ -209,8 +209,9 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 
 | Item | Where | Closed by |
 |---|---|---|
-| `npm ci` lockfile mismatch on the pinned sandbox image | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
-| Hostile `.npmrc` ignored once moved aside | `docs/SAFETY.md` section 17 | phase 5 (Docker) |
+| `npm ci` lockfile mismatch on the pinned sandbox image | `docs/SAFETY.md` section 17; s6 maps it to install `fail` (`steps/test_lockfile_mismatch.py`, scripted npm message) | owner installs Docker, then one live s6 run |
+| Live s6 and relock (install, build, tests, set lockfile) | `not_run` "Docker not installed" on goof (`results/19-sandbox/`) | owner installs Docker, then `guardian step s6` on an approved set |
+| Hostile `.npmrc` ignored once moved aside | `docs/SAFETY.md` section 17; moving aside unit-tested (`steps/test_relock_isolation.py`) | owner installs Docker, then one live relock |
 | Live agent evals | CLAUDE.md Deviations (owner decision) | owner adds API keys, then `uv run python -m tests.agents.eval.runner --runs 3` |
 | `guardian doctor` with a non-default Docker context (clean HOME hides `~/.docker`) | `docs/verification/phase-0.md`, doctor review | phase 5 with Docker |
 | Entry-level coverage gaps (unpinned and unread manifest entries) | `docs/SAFETY.md` (Syft facts) | plugins, phases 3 and 6 |

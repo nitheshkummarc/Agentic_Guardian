@@ -1,9 +1,9 @@
-"""npm plugin: lockfile inventory, signals, .npmrc leaks, registry archive refs, reachability, plans."""
+"""npm plugin: lockfile inventory, signals, .npmrc leaks, archive refs, reachability, plans, sandbox."""
 
 from typing import ClassVar
 
 from guardian.core import evidence
-from guardian.core.base import AgentTool, BuildTarget, FileKind, PackageType
+from guardian.core.base import AgentTool, BuildTarget, FileKind, PackageType, SandboxPlan
 from guardian.core.context import Ctx
 from guardian.core.models import (
     ArchiveRef,
@@ -12,6 +12,7 @@ from guardian.core.models import (
     PluginInventory,
     PluginSignals,
     Reachability,
+    Relock,
     S1Result,
     Secret,
     Signal,
@@ -27,6 +28,7 @@ from guardian.packages.npm import (
     remedy,
     signals,
 )
+from guardian.packages.npm import sandbox as npm_sandbox
 
 
 class Npm(PackageType):
@@ -95,6 +97,14 @@ class Npm(PackageType):
     def plan_fix(self, ctx: Ctx, name: str, versions: list[str], to: str) -> Fix:
         """package.json dependency edits, overrides for transitive copies."""
         return remedy.plan_fix(ctx, self.locks(ctx), name, versions, to)
+
+    def refresh_lock(self, ctx: Ctx, changed: list[str]) -> Relock:
+        """npm install --package-lock-only in the sandbox, .npmrc moved aside, scripts off."""
+        return npm_sandbox.refresh_lock(ctx, changed)
+
+    def test_plan(self, ctx: Ctx) -> list[SandboxPlan]:
+        """npm ci with scripts off, build when scripted, npm test offline when written."""
+        return npm_sandbox.test_plans(ctx)
 
     def version_key(self, version: str) -> tuple[tuple[int, int | str], ...]:
         """Semver order: prereleases below their release."""

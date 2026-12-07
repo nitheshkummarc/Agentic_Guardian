@@ -3,7 +3,10 @@
 from pathlib import Path
 
 from guardian.core import dbcache
+from guardian.core.models import DbVersions, S3Result
+from guardian.steps import s6_sandbox
 from tests.core.test_dbcache import make_snap
+from tests.steps.test_s6_sandbox import CFG, REG, Box, approved_set
 
 
 def test_recorded_snapshot_is_returned_while_unchanged(tmp_path: Path) -> None:
@@ -49,3 +52,13 @@ def test_bad_snapshot_name_is_refused(tmp_path: Path) -> None:
     rec = dbcache.versions(snap).model_copy(update={"snapshot": "../2026-11-27"})
     (tmp_path / "db").mkdir()
     assert dbcache.verify(rec, tmp_path / "db") is None
+
+
+def test_rescan_never_uses_another_snapshot(tmp_path: Path) -> None:
+    """s3's recorded snapshot missing from the cache: rescan not_run, never a newer snapshot (D20)."""
+    s3 = S3Result(status="ok", vulns=[], db=DbVersions(snapshot="1999-01-01", grype={}, osv={}))
+    run = approved_set(tmp_path, s3)
+    res = s6_sandbox.validate(run, CFG, REG, "A0001", Box())
+    rescan = next(c for c in res.checks if c.name == "rescan")
+    assert rescan.status == "not_run" and rescan.detail.startswith("snapshot 1999-01-01 missing or changed")
+    assert res.verdict == "PARTIAL"

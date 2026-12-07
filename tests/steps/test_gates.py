@@ -201,6 +201,7 @@ def test_without_docker_the_set_lockfile_is_not_prepared_and_cannot_be_approved(
     decide(c, run, p)
     s = c.post(f"/runs/{run.id}/sets").json()
     assert s["status"] == "lockfile_not_prepared" and list(s["files"]) == ["package.json"]
+    assert s["notes"] == ["npm relock not_run: .: Docker not installed"]
     r = c.post(
         f"/runs/{run.id}/sets/A0001/decision",
         json={"set_hash": s["set_hash"], "decision": "approve", "name": "A"},

@@ -133,3 +133,73 @@ Checked with no finding: decisions are written under one lock (FastAPI runs sync
 ### git
 
 `git status --porcelain` before the commit: `README.md`, `docs/` (BUGS, CHANGELOG, CODEMAP, DESIGN, verification/phase-5), `guardian/cli.py`, `guardian/core/base.py`, `guardian/core/models.py`, `guardian/api/` (`__init__.py`, `app.py`, `routes_approval.py`), `guardian/steps/gate_a.py`, `pyproject.toml`, `uv.lock`, `requirements.txt`, `results/18-approval-api/summary.md`, tests (`steps/test_gates.py`, `steps/test_conflict.py`, `steps/test_manual_plans.py`, `steps/gates_helpers.py`, `steps/test_invariants.py`, `contract/test_only_http_approves.py`). No path outside the workspace changed.
+
+## Module: sandbox (2026-12-07)
+
+Contents: `guardian/core/sandbox.py` (`Box`, `BoxResult`, `docker_cmd`, `run_box`), `guardian/steps/s6_sandbox.py` (verdict, comparison, apply, install and tests, retries, rescan, `validate`, `not_run`), `guardian/packages/npm/sandbox.py` (`.npmrc` moved aside, relock, test plans), hooks `PackageType.test_plan` and `SandboxPlan`, `Npm.refresh_lock`, `Npm.test_plan`, models `Verdict`, `S6Check`, `S6Result`, set notes carry relock findings, the report's s6 line, `guardian step s6`, s6 `not_run` with its reason on every `guardian run`. Docker is not installed: every live sandbox check is `not_run` ("Docker not installed").
+
+### Probe before code
+
+| Probe | Result |
+|---|---|
+| `docker` on PATH | absent; `guardian doctor` reports it (phase 0) |
+| `tools/tools.lock` images | `node:22-bookworm-slim@sha256:d20a7b8b...`, `python:3.11-slim-bookworm@sha256:0f6686dd...` (linux/amd64, 2026-11-27) |
+| goof `package.json` scripts | `build` (browserify), `test` (`snyk test`: needs network and an account, so a live s6 test check fails honestly) |
+| Scanners from `core/proc.py`'s empty working dir with a relative path | OSV-Scanner exit 127, Syft exit 1 (B-063) |
+
+### Tests (DESIGN.md sections 3 Task 5, 9, 11)
+
+| Promise | Test | Result |
+|---|---|---|
+| Every hardening flag, no socket, digest from tools.lock, network off unless asked, `/work` only | `core/test_sandbox_cmd.py` (8 tests, 14 cases) | PASS |
+| No Docker is not_run; exit 0 pass, command failure fail, docker run error 125 and a failed start not_run, timeout fail | `core/test_sandbox_cmd.py::test_no_docker_cli_is_not_run_never_a_pass`, `::test_exit_codes_map_to_check_states` | PASS |
+| Verdict rules FAILED, PARTIAL, VERIFIED | `steps/test_s6_sandbox.py::test_verdict_rules` (6 cases) | PASS |
+| Fixed only when a reporting tool ran after (D21) | `::test_fixed_only_when_a_tool_that_reported_it_ran_after` | PASS |
+| s6 refuses an unapproved or rejected set | `::test_s6_refuses_a_set_not_approved_at_a2` | PASS |
+| s6 refuses a set changed after A2; installs the A2 lockfile byte for byte | `steps/test_set_hash.py` (2 tests) | PASS |
+| A lockfile out of sync makes `npm ci` fail: install fail, FAILED | `steps/test_lockfile_mismatch.py` (npm's message scripted through the real `docker_cmd`) | PASS |
+| s6 reads s3's snapshot; a missing one is not_run, never another | `steps/test_db_snapshot.py::test_rescan_never_uses_another_snapshot` | PASS |
+| No Docker: PARTIAL; scripted Docker and a clean rescan: VERIFIED; targeted advisory left: FAILED; failed install skips tests; retries name the culprit, never VERIFIED; CLI prints and refreshes the report | `steps/test_s6_sandbox.py` (remaining tests) | PASS |
+| Hostile `.npmrc` moved aside and recorded, token never kept; relock flags; no-Docker relock not_run; set notes carry findings; test plans | `steps/test_relock_isolation.py` (7 tests) | PASS |
+| Relative copy path resolved before scanning (B-063) | `::test_rescan_hands_scanners_an_absolute_folder` | PASS |
+
+### Break-to-prove
+
+41 mutations over each hardening flag, the network switch, the digest, the socket refusal, `/work` confinement, the exit-code map, the verdict rules, the comparison, both refusals, the byte check, install-failure skipping, the targeted rescan, the snapshot rule, the status map, test-network flags, `.npmrc` moving, relock flags, the default-test rule, relock statuses, the npm hooks, the set notes, the retries and B-063. First pass 2 survived (B-062); after fixes 41 of 41.
+
+### Static checks and suite
+
+| Check | Result |
+|---|---|
+| `uv run ruff check guardian tests`, `ruff format --check` | clean |
+| `uv run mypy guardian/` | no issues in 66 source files |
+| `uv run pytest` | 957 passed (409 s) |
+
+### Full module check (workflow 7b)
+
+| Check | Result |
+|---|---|
+| Each output | goof `steps/s6.json` (not_run with the reason) and the report's s6 line; on the scripted copy all 20 recorded `docker run` commands read flag by flag, `s6-scripted.json` checks and comparison against `steps/s3.json` (36 targeted findings still reported, 324 of 324 remaining: the scripted relock left the lockfile as it was) |
+| Each test | promise docstrings; no network; no Docker call in any test (scripted runners only) |
+| Dead and duplicate code | none new (candidates are the FastAPI handlers, the pydantic validator and the known pytest and HTMLParser hooks); `run_plan` and the retries share `install_and_test` |
+| Leakage | Gitleaks over the files to commit: 0; over history: 1 (the known B-038 placeholder). Text scan: 0 hits in 308 files; `summary.md` names the mount source as `<the throwaway copy>`, not a local path |
+| Root cause | B-062 (two tests, `npm/sandbox.move_npmrc` skip removed), B-063 (`s6_sandbox.rescan`) |
+
+### Review (ponytail-review checklist on the diff)
+
+| Finding | Case | Fix |
+|---|---|---|
+| A retry could read VERIFIED without a rescan | one plan alone installs and tests clean | retries add `rescan not_run`, so they are PARTIAL at best |
+| Task 5 retries were missing | a FAILED set with several plans gave no culprit | `retry_each` (per-plan lockfile, never shipped) |
+| docker run's own failures counted as the command's | image not pulled (`--pull never`) exits 125 | `not_run` with docker's message |
+| `node_modules` skip in `move_npmrc` | npm never reads those files | removed (B-062) |
+
+Checked with no finding: no Docker socket path can be mounted (refused before the argv is built); the only mount is the throwaway copy; tests run with `--network none`; the lockfile is never regenerated in s6; secrets never reach a container (the copy has no `.env` beyond the repo's own files and `.npmrc` files are moved out first).
+
+### End-to-end result
+
+`results/19-sandbox/summary.md`: goof run `20261207T063224Z-c322`, s6 `not_run` "waiting for Gate A2: no set approved yet; Docker not installed"; on a copy with scripted Docker, every command recorded (20, all hardened), verdict FAILED from the real rescan, retries PARTIAL.
+
+### git
+
+`git status --porcelain` before the commit: `README.md`, `docs/` (BUGS, CHANGELOG, CODEMAP, DESIGN, PHASES, verification/phase-5), `guardian/cli.py`, `guardian/core/base.py`, `guardian/core/models.py`, `guardian/core/report.py`, `guardian/core/sandbox.py`, `guardian/packages/npm/__init__.py`, `guardian/packages/npm/sandbox.py`, `guardian/steps/gate_a.py`, `guardian/steps/s6_sandbox.py`, `results/19-sandbox/summary.md`, tests (`core/test_sandbox_cmd.py`, `steps/test_s6_sandbox.py`, `steps/test_set_hash.py`, `steps/test_lockfile_mismatch.py`, `steps/test_relock_isolation.py`, `steps/test_db_snapshot.py`, `steps/test_gates.py`, `steps/test_s3_risks.py`, `steps/test_s4_prioritise.py`). No path outside the workspace changed.
