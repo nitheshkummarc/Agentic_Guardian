@@ -6,7 +6,15 @@ import sys
 from pathlib import Path
 
 from guardian.core import binaries, config, plugins, proc, sandbox
-from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise, s5_investigate, s8_report
+from guardian.steps import (
+    s1_intake,
+    s2_inventory,
+    s3_risks,
+    s4_prioritise,
+    s5_investigate,
+    s5_plans,
+    s8_report,
+)
 
 
 def doctor_checks() -> list[sandbox.Check]:
@@ -64,9 +72,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     model, why_not = s5_investigate.default_model(cfg)
     inv5 = s5_investigate.investigate(run, cfg, reg, model, why_not, s5_investigate.role_models(cfg))
     print(f"  s5 {inv5.status}: {len(inv5.opinions)} AI opinions, {inv5.counts.get('calls', 0)} agent calls")
+    pl = s5_plans.plans(run, cfg, reg)
+    print(
+        f"  plans {pl.status}: {pl.counts.get('actionable', 0)} actionable,"
+        f" {pl.counts.get('manual', 0)} manual ({pl.counts['secret']} secrets), {pl.counts['major']} major"
+    )
     rep = s8_report.report(run)
     print(f"  s8 {rep.status}: {', '.join(str(run.root / f) for f in rep.files)}")
-    for note in res.notes + inv.notes + vul.notes + pri.notes + inv5.notes:
+    for note in res.notes + inv.notes + vul.notes + pri.notes + inv5.notes + pl.notes:
         print(f"  note: {note}")
     return 0 if res.status == inv.status == vul.status == pri.status == "ok" else 1
 

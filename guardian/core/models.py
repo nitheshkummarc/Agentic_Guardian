@@ -399,6 +399,63 @@ class S5Result(Model):
     notes: list[str] = []
 
 
+class Edit(Model):
+    """One file change a plan makes (core/edits.py): a JSON key path set, or one line replaced."""
+
+    file: str
+    kind: Literal["json_set", "replace_line"]
+    # json_set: key path from the document root.
+    path: list[str] = []
+    # replace_line: 1-based line number.
+    line: int | None = None
+    # Value or line text the plan saw; json_set None: the key was absent. A differing file refuses the edit.
+    old: str | None = None
+    value: str
+
+
+class Fix(Model):
+    """What a plugin's plan_fix returns: edits, or the reason the plan stays manual."""
+
+    edits: list[Edit] = []
+    manual: str | None = None
+    notes: list[str] = []
+
+
+class Plan(Model):
+    """One plan (Task 4): a package to one version through edits, or a manual plan with its reason."""
+
+    id: str
+    kind: Literal["actionable", "manual"]
+    # None for a secret's plan.
+    plugin: str | None = None
+    package: str | None = None
+    purl_type: str | None = None
+    from_versions: list[str] = []
+    to_version: str | None = None
+    # The target's first version part differs from an installed version's.
+    major: bool = False
+    # Finding ids (V..., K...) the plan answers.
+    targets: list[str]
+    # Advisories the target version fixes, and those with no published fix.
+    fixes: list[str] = []
+    unfixed: list[str] = []
+    edits: list[Edit] = []
+    reason: str | None = None
+    notes: list[str] = []
+    # SHA-256 of the intent (s5_plans.plan_hash); A1 approves this value.
+    plan_hash: str
+
+
+class PlansResult(Model):
+    """steps/plans.json: the plans s5 made from s3 (code only, R8), counts and notes."""
+
+    status: StepStatus
+    plans: list[Plan] = []
+    counts: dict[str, int] = {}
+    plugin_errors: list[PluginError] = []
+    notes: list[str] = []
+
+
 class EvidenceRef(Model):
     """One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing."""
 

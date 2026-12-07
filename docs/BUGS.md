@@ -77,6 +77,11 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-051 | fixed | 4 | triage agents | Correct quotes were dropped for a line-number prefix or typographic marks |
 | B-052 | fixed | 4 | tests | A second pytest session deleted the first one's temp files |
 | B-053 | fixed | 4 | agent harness | Two CLI tests stubbed default_model with its old signature |
+| B-054 | fixed | 5 | remediation | A safe direct dependency's spec was rewritten (goof `mongodb ^3.5.9` to `^3.1.13`) because a nested copy was vulnerable |
+| B-055 | fixed | 5 | remediation | Two CLI tests ran the real plans step on a stub run folder |
+| B-056 | fixed | 5 | remediation | Two plan mutations survived: no test had a plugin return edits with a manual reason; one mutation was mapped to a test that could not see it |
+| B-057 | fixed | 5 | remediation | npm versions sorted a prerelease above its release, so a plan could pick `1.1.6-alpha.6` where `1.1.6` was needed |
+| B-058 | fixed | 5 | remediation | Review: a history-only secret's plan said to delete it from a file; a one-line package.json was re-indented by json_set |
 
 ## Entries
 
@@ -735,3 +740,63 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the stubs must accept what the real function accepts; the CLI path is unchanged.
 - Regression test: the two CLI tests themselves (fail with the old stub).
 - Prevention: after a signature change, grep for monkeypatched stubs of that name, not only callers.
+
+## B-054: A safe direct dependency's spec was rewritten because a nested copy was vulnerable
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module remediation
+- Found by: manual run (full module check: opening every goof plan in `steps/plans.json`, run `20261206T191515Z-9400`)
+- Symptom: plan for mongodb (vulnerable 2.0.46 nested under mongoose) edited `dependencies.mongodb` from `^3.5.9` to `^3.1.13`, lowering the declared range of a direct dependency whose installed 3.x copy was not reported.
+- Root cause: `packages/npm/remedy.py` `plan_fix` rewrote every direct spec of the package whenever any copy at a planned version was in the lockfile, without checking that the top-level copy (`node_modules/<name>`, the direct one) was itself one of the vulnerable versions.
+- Fix: the direct spec is rewritten only when the top-level copy is at a planned version; otherwise only the `"$name"` override is added, so nested copies follow the direct spec.
+- Why this fix: the plan's intent is to move vulnerable copies; a safe direct copy needs no edit, and `"$name"` is the npm way to align nested copies with it. Checking in `s5_plans` instead would need lockfile knowledge the core does not have.
+- Regression test: `tests/packages/npm/test_remedy.py::test_safe_direct_copy_keeps_its_spec_and_nested_copies_follow_it` (fails without the fix: an extra `dependencies.mongodb` edit).
+- Prevention: the full module check opens every plan with a direct edit and compares old and new specs.
+
+## B-055: Two CLI tests ran the real plans step on a stub run folder
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module remediation
+- Found by: full suite: `AttributeError: 'types.SimpleNamespace' object has no attribute 'read_step'` in `s5_plans.plans`
+- Symptom: `test_cli_run_runs_s3_and_fails_when_it_is_not_ok` and `test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok` failed after `guardian run` gained the plans step.
+- Root cause: both tests stub every step `cli.cmd_run` calls on a `SimpleNamespace` run; the new `s5_plans.plans` call in `guardian/cli.py` `cmd_run` was not stubbed.
+- Fix: both tests stub `cli.s5_plans.plans`.
+- Why this fix: the tests check step order and exit codes, not plans; the CLI path stays as built.
+- Regression test: the two CLI tests themselves.
+- Prevention: same as B-053: a new step in `cmd_run` means grepping the tests that stub `cmd_run`'s steps.
+
+## B-056: Two plan mutations survived break-to-prove
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module remediation
+- Found by: break-to-prove (36 of 38 caught on the first pass)
+- Symptom: removing `fix.manual is not None` from `steps/s5_plans.py` `_package_plan` left `test_plugin_manual_reason_failure_and_missing_plugin_give_manual_plans` passing; removing the version filter from `packages/npm/remedy.py` `plan_fix` left `test_lockfile_without_manifest_or_package_not_in_a_lockfile_is_manual` passing.
+- Root cause: the test's fake plugin never returned edits and a manual reason together, so the check was unobserved; the second mutation was mapped to a test whose lockfile holds only the safe version, where the filter changes nothing.
+- Fix: the fake plugin gains a `both` mode (edits plus a manual reason) and the test asserts the plan stays manual with no edits; the version filter mutation is checked against `test_safe_direct_copy_keeps_its_spec_and_nested_copies_follow_it` (a safe top-level copy beside a vulnerable nested one), which fails without it.
+- Why this fix: a plugin that names a reason must win over edits it also returned; the filter's job shows only when safe and vulnerable copies sit in one lockfile.
+- Regression test: the two tests above; both mutations now fail them (38 of 38).
+- Prevention: each mutation is mapped to the test whose fixture can observe the changed branch.
+
+## B-057: npm versions sorted a prerelease above its release
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module remediation
+- Found by: ponytail-review (case taken from goof: express-fileupload's fixed versions include `1.1.6-alpha.6`)
+- Symptom: with fixes at `1.1.6-alpha.6` and `1.1.6`, `s5_plans.lowest_fix` with the npm key returned `1.1.6-alpha.6`, which semver orders below `1.1.6`, leaving the second advisory unfixed.
+- Root cause: the npm plugin did not override `PackageType.version_key`; the generic `identity.generic_version_key` puts text parts after numbers, so `1.1.6-alpha.6` sorted after `1.1.6`.
+- Fix: `packages/npm/remedy.py` `version_key` follows semver 2.0.0 precedence (prerelease below its release, numeric identifiers below alphanumeric, build metadata ignored); `Npm.version_key` uses it; non-semver strings keep the generic key.
+- Why this fix: DESIGN.md section 6 makes `version_key` the plugin's job ("semver order"); the generic key stays language-free and is still used for joins in s3.
+- Regression test: `tests/packages/npm/test_remedy.py::test_version_key_follows_semver_precedence` (semver.org section 11 example) and `::test_a_prerelease_fix_never_stands_in_for_its_release`.
+- Prevention: plans compare versions only through the plugin's `version_key`.
+
+## B-058: Two review findings in plans and edits
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, module remediation
+- Found by: ponytail-review
+- Symptom: (1) a secret found only in history got the reason "then remove it from the file", but no file at HEAD holds it; (2) `json_set` on a minified one-line `package.json` rewrote it with 2-space indents, so the A2 diff showed the whole file.
+- Root cause: (1) `steps/s5_plans.py` `_secret_plan` used one reason for every secret; (2) `core/edits.py` `_indent` fell back to 2 when no line was indented.
+- Fix: (1) `ROTATE_HISTORY_REASON` for history-only secrets; (2) `_indent` returns None for a one-line file, so it stays on one line.
+- Why this fix: the reason must be an action the reader can take; the diff must show only what the plan changes.
+- Regression test: `tests/steps/test_s5_plans.py::test_each_secret_gets_a_manual_plan_never_an_edit`, `tests/core/test_edits.py::test_json_set_keeps_a_one_line_file_on_one_line`.
+- Prevention: the review checks every manual reason against both secret kinds (HEAD and history).

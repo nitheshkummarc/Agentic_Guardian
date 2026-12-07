@@ -64,6 +64,10 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Opinion` | The AI opinion on one finding: triage, optional challenge and rebuttal, code-decided outcome. | done |
 | `Opinion.calls() -> list[AgentResult]` | Return the agent calls in order: triage, challenge, rebuttal. | done |
 | `S5Result` | steps/s5.json: agent opinions (advice only, R8), the pinned provider and model, call counts. | done |
+| `Edit` | One file change a plan makes (core/edits.py): a JSON key path set, or one line replaced. | done |
+| `Fix` | What a plugin's plan_fix returns: edits, or the reason the plan stays manual. | done |
+| `Plan` | One plan (Task 4): a package to one version through edits, or a manual plan with its reason. | done |
+| `PlansResult` | steps/plans.json: the plans s5 made from s3 (code only, R8), counts and notes. | done |
 | `EvidenceRef` | One evidence record a finding cites, as evidence.jsonl holds it; kind None when it is missing. | done |
 | `Finding` | One finding in the report: the s3 finding, its s4 priority (None: not scored) and dependency path. | done |
 | `SecretFinding` | One secret in the report: the s3 secret and its s4 priority (None: not scored). | done |
@@ -148,6 +152,8 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 | `ToolRefused` | A read-only agent tool refuses its arguments; the harness tells the model and the call goes on. | done |
 | `ToolOut` | A tool result: text for the model, the evidence ref it is stored under (None: not stored). | done |
 | `AgentTool` | A read-only tool offered to agents: name, description, JSON schema of its arguments, the function. | done |
+| `PackageType.plan_fix(ctx, name, versions, to) -> Fix` | Edits moving name from versions to to; generic: manual, no edits for this package type in v1. | done |
+| `PackageType.apply(root, plan_edits) -> list[str]` | Apply plan edits under root and return the changed files; generic: core/edits.py kinds. | done |
 | `PackageType.norm_name(name) -> str` | Normalise a package name; generic: lowercase. | done |
 | `PackageType.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Sort key for versions; generic: numeric parts (heuristic). | done |
 
@@ -555,7 +561,7 @@ Command line entry point: guardian run and guardian doctor (more commands arrive
 |---|---|---|
 | `doctor_checks() -> list[sandbox.Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images. | done |
 | `cmd_doctor(_) -> int` | Print one line per check and return 1 if any failed. | done |
-| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target (s1 to s5, s8); print where the run folder is. | done |
+| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target (s1 to s5, plans, s8); print where the run folder is. | done |
 | `main(argv) -> int` | Parse argv and run the chosen command. | done |
 
 ## tests/fixtures/plugins/toyeco/__init__.py (test infrastructure)
@@ -610,7 +616,7 @@ Registry metadata and archives through core/http.py, cached, checked against reg
 
 ## guardian/packages/npm/__init__.py
 
-npm plugin: lockfile inventory, package signals, .npmrc leaks, registry archive refs, reachability.
+npm plugin: lockfile inventory, signals, .npmrc leaks, registry archive refs, reachability, plans.
 
 | Name | Purpose | Status |
 |---|---|---|
@@ -623,6 +629,8 @@ npm plugin: lockfile inventory, package signals, .npmrc leaks, registry archive 
 | `Npm.leaks(ctx, paths) -> list[Secret]` | Literal credentials in .npmrc files. | done |
 | `Npm.archive_ref(ctx, name, version) -> ArchiveRef` | Tarball URL and registry hashes for name@version. | done |
 | `Npm.reachability(ctx, components) -> dict[str, Reachability]` | Import search over the app's own source files. | done |
+| `Npm.plan_fix(ctx, name, versions, to) -> Fix` | package.json dependency edits, overrides for transitive copies. | done |
+| `Npm.version_key(version) -> tuple[tuple[int, int \| str], ...]` | Semver order: prereleases below their release. | done |
 | `Npm.agent_tools(ctx) -> list[AgentTool]` | find_imports and find_call_sites over the app's own source files. | done |
 | `Npm.vendor_dirs` | `node_modules`, `bower_components`. | done |
 
@@ -920,3 +928,46 @@ Scripted fake model and a small run for agent tests; no live model and no networ
 | `Bench`, `make_bench(tmp)`, `bench` fixture | A run with app.js in the snapshot and two evidence records (the finding's and another's). | done |
 | `task_doc(user) -> dict` | Unwrap the JSON document between the boundary lines of a user message. | done |
 | `cite_first(messages, n) -> Reply` | Answer citing the first evidence id the task lists (triage 'yes', challenger 'agree'). | done |
+
+## guardian/core/edits.py
+
+Apply plan Edit kinds (json_set, replace_line) to files under a root, refusing stale or escaping edits. `toml_set` (DESIGN.md section 5) waits for a plan that edits TOML (phase 6).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `EditError` | An edit that cannot apply: file missing, path outside the root, or the file changed since planning. | done |
+| `_target(root, rel) -> Path` | Return root/rel, refusing absolute paths and paths that leave root. | done |
+| `_indent(text) -> str \| int \| None` | Return the first indented line's indent (tab or N spaces); None for a one-line file, else 2. | done |
+| `json_get(doc, path) -> Any` | Return the value at path, or None when any key on the way is absent. | done |
+| `_json_set(text, e) -> str` | Set e.path to e.value; the current value must equal e.old (None: absent); parents are created. | done |
+| `_replace_line(text, e) -> str` | Replace line e.line when it equals e.old, keeping the file's line endings. | done |
+| `APPLY` | Edit kind to its function (typed table, no dispatch by string lookup elsewhere). | done |
+| `apply(root, edits) -> list[str]` | Apply edits in order under root and return the changed files; any refused edit raises EditError. | done |
+
+## guardian/steps/s5_plans.py
+
+s5 plans: one plan per vulnerable package, manual plans for what v1 cannot edit and for secrets. Writes steps/plans.json; code only, no agent output (R8).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `ROTATE_REASON`, `ROTATE_HISTORY_REASON`, `NO_FIX`, `NO_SINGLE_FIX` | Manual plan reasons: secret at HEAD, secret in history only, no published fix, no single version fixes every advisory. | done |
+| `plan_hash(plan) -> str` | Return the SHA-256 of the plan's intent: kind, package, from and to versions, targets and edits. | done |
+| `fixes(candidate, fixed_in, key) -> bool` | True when candidate is past a fix and no later fix shares its major (fixed_in only, no ranges). | done |
+| `lowest_fix(installed, fixed_ins, key) -> str \| None` | Return the lowest published fix, never below an installed version, that fixes every advisory. | done |
+| `_plugin_for(registry, purl_type) -> PackageType \| None` | Return the plugin declaring this purl type, or None. | done |
+| `_package_plan(ctx, registry, name, purl_type, vulns, res) -> Plan` | Build one package's plan from its vulnerabilities; the plugin's plan_fix supplies the edits. | done |
+| `_secret_plan(s) -> Plan` | Return the manual plan for one committed secret: never fixed automatically (design rule 8). | done |
+| `build(ctx, registry, s2, s3, res) -> list[Plan]` | Group vulnerabilities by package (purl type and name) and add one manual plan per secret. | done |
+| `plans(run, cfg, registry) -> PlansResult` | Write steps/plans.json from s2 and s3; not_run when s3 found nothing to plan from. | done |
+
+## guardian/packages/npm/remedy.py
+
+npm plan_fix: package.json dependency edits and overrides for transitive copies, one plan per package.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `SPEC` | A registry version spec a plan may rewrite: exact, ^ or ~ (ranges, tags, git and file specs are manual). | done |
+| `OVERRIDES_NOTE` | Plan note: overrides need npm 8.3 or later. | done |
+| `SEMVER` | A semver 2.0.0 version: core, optional prerelease and build metadata. | done |
+| `version_key(version) -> tuple[tuple[int, int \| str], ...]` | Semver 2.0.0 order: a prerelease sorts below its release (B-057); non-semver falls back to generic. | done |
+| `plan_fix(ctx, locks, name, versions, to) -> Fix` | Edit each package.json whose lockfile installs name at a listed version; else a manual reason. | done |

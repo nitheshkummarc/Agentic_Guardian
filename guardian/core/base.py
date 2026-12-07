@@ -3,12 +3,15 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatch
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from guardian.core import identity
+from guardian.core import edits, identity
 from guardian.core.models import (
     ArchiveRef,
     Component,
+    Edit,
+    Fix,
     PluginInventory,
     PluginSignals,
     Reachability,
@@ -96,6 +99,14 @@ class PackageType:
     def agent_tools(self, ctx: "Ctx") -> list[AgentTool]:
         """Ecosystem-aware read-only tools for agents (s5); generic: none."""
         return []
+
+    def plan_fix(self, ctx: "Ctx", name: str, versions: list[str], to: str) -> Fix:
+        """Edits moving name from versions to to; generic: manual, no edits for this package type in v1."""
+        return Fix(manual=f"no plan_fix for {', '.join(self.purl_types)} packages in v1")
+
+    def apply(self, root: Path, plan_edits: list[Edit]) -> list[str]:
+        """Apply plan edits under root and return the changed files; generic: core/edits.py kinds."""
+        return edits.apply(root, plan_edits)
 
     def norm_name(self, name: str) -> str:
         """Normalise a package name; generic: lowercase."""

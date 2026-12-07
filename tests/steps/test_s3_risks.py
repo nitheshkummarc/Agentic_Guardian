@@ -449,7 +449,7 @@ def test_scanner_error_with_output_is_failed(setup: dict[str, Any]) -> None:
 def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyPatch) -> None:
     """guardian run calls s3 after s2 and exits 1 when s3 is not ok."""
     from guardian import cli
-    from guardian.core.models import Consent, S1Result, Source
+    from guardian.core.models import Consent, PlansResult, S1Result, Source
 
     s1 = S1Result(
         status="ok",
@@ -471,6 +471,11 @@ def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(cli.s4_prioritise, "prioritise", lambda run, cfg, registry: S4Result(status="ok"))
     monkeypatch.setattr(cli.s8_report, "report", lambda r: S8Result(status="ok", files=["report.html"]))
     monkeypatch.setattr(cli.s5_investigate, "default_model", lambda cfg, role="", replay=None: (None, "x"))
+    monkeypatch.setattr(
+        cli.s5_plans,
+        "plans",
+        lambda run, cfg, reg: PlansResult(status="ok", counts={"secret": 0, "major": 0}),
+    )
     monkeypatch.setattr(
         cli.s5_investigate,
         "investigate",

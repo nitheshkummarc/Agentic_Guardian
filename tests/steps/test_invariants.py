@@ -9,8 +9,16 @@ from urllib.parse import unquote
 import pytest
 
 from guardian.core import config, dbcache, evidence, identity, plugins, workspace
-from guardian.core.models import S1Result, S2Result, S3Result, S4Result, S5Result
-from guardian.steps import s1_intake, s2_inventory, s3_risks, s4_prioritise, s5_investigate, s8_report
+from guardian.core.models import PlansResult, S1Result, S2Result, S3Result, S4Result, S5Result
+from guardian.steps import (
+    s1_intake,
+    s2_inventory,
+    s3_risks,
+    s4_prioritise,
+    s5_investigate,
+    s5_plans,
+    s8_report,
+)
 from tests.agents.conftest import Scripted, cite_first
 from tests.core.test_intel import FakeFeeds
 from tests.fixtures import build
@@ -54,6 +62,7 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
                 intel_root=base / "intel",
             )
             s5_investigate.investigate(run, config.load(), reg, Scripted(cite_first))
+            s5_plans.plans(run, config.load(), reg)
         s8_report.report(run)
         out[name] = run.root
     return out
@@ -160,6 +169,24 @@ def test_s4_invariants(runs: dict[str, Path], name: str) -> None:
         assert src.status == "ok" and src.evidence is not None
         rec = store.get(src.evidence)
         assert rec["data"]["sha256"] == evidence.sha256(root / rec["ref"]), rec["ref"]
+
+
+@pytest.mark.parametrize("name", build.NAMES)
+def test_plans_invariants(runs: dict[str, Path], name: str) -> None:
+    """plans: each vulnerability and secret in one plan; hashes recompute; manual plans have a reason."""
+    root = runs[name]
+    if not (root / "steps" / "plans.json").is_file():
+        pytest.skip("no cached database snapshot: s3 and plans did not run")
+    res = PlansResult.model_validate_json((root / "steps" / "plans.json").read_text(encoding="utf-8"))
+    s3 = S3Result.model_validate_json((root / "steps" / "s3.json").read_text(encoding="utf-8"))
+    targets = [t for p in res.plans for t in p.targets]
+    assert sorted(targets) == sorted([v.id for v in s3.vulns] + [s.id for s in s3.secrets])
+    assert res.status == "ok" and not res.plugin_errors
+    for p in res.plans:
+        assert p.plan_hash == s5_plans.plan_hash(p)
+        assert (p.kind == "manual") == (p.reason is not None) == (not p.edits), p.id
+        if p.kind == "actionable":
+            assert p.to_version is not None and all(e.file.endswith("package.json") for e in p.edits)
 
 
 @pytest.mark.parametrize("name", build.NAMES)

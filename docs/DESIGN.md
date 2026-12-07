@@ -1,4 +1,4 @@
-# Supply Guardian: design v3.13
+# Supply Guardian: design v3.14
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
@@ -6,6 +6,13 @@ Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, o
 - **Status:** phases 0 to 4 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset); phase 5 (remediation, needs Docker) next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
+
+## What changed from v3.13
+
+| Change | Section |
+|---|---|
+| Plans are written by `steps/s5_plans.py` to `steps/plans.json` (code only, R8); a plan's target is the lowest published fix, at or above every installed version, that leaves no later fix in its major for any advisory (fixed versions only, no ranges; s6's rescan confirms) | 3 (Task 4), 5, 8 |
+| `core/edits.py` builds `json_set` and `replace_line`; `toml_set` waits for a plan that edits TOML (no v1 plan does) | 5 |
 
 ## What changed from v3.12
 
@@ -445,7 +452,7 @@ supply-guardian/
 │   │   ├── gitops.py           # snapshot clone (full history optional), scan clones (no-checkout, sparse), diff, apply, branch
 │   │   ├── sandbox.py          # hardened docker run (section 9)
 │   │   └── llm.py              # model client: timeouts, key rotation, tool loop, JSON schema
-│   ├── steps/                  # s1_intake.py ... s7_pr.py, s8_report.py
+│   ├── steps/                  # s1_intake.py ... s5_plans.py, gate_a.py (A1/A2 support), s6_sandbox.py, s7_pr.py, s8_report.py
 │   ├── rules/                  # docker.py, ci.py, files.py, rules.toml, secret_severity.toml
 │   ├── agents/
 │   │   ├── orchestrator.py     # plain code: eligibility, order, rebuttal round (not an LLM)
@@ -675,7 +682,7 @@ The rule tests prove the guardrails hold. The evaluation harness (`tests/agents/
 
 ```
 runs/<id>/
-├── run.json  src/  base/  steps/s1..s8.json  report.html  report.json
+├── run.json  src/  base/  steps/s1..s8.json  steps/plans.json  report.html  report.json
 ├── raw/  syft.json sbom.cdx.json osv.json grype.json gitleaks.json (allow-listed fields)
 │         db_versions.json (snapshot id + hash)  intel/ (kev, epss)  agents/  plans/  sets/  sandbox/*.log  rescan/  fetched/
 ├── evidence.jsonl   approvals.json   audit.jsonl   work/

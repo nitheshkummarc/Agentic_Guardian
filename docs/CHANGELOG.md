@@ -1,5 +1,14 @@
 # Design changelog
 
+## v3.14 (7 Dec 2026)
+
+Phase 5 (remediation, approval API, sandbox), decided while building it within DESIGN.md sections 3, 5, 8 and 9.
+
+| Area | Change |
+|---|---|
+| Plans | `steps/s5_plans.py` writes `steps/plans.json`; lowest fix from fixed versions, never a downgrade; manual plans for no fix, no single fix, no plugin, specs v1 cannot rewrite, and secrets |
+| Edits | `core/edits.py`: `json_set`, `replace_line`; `toml_set` deferred (no v1 plan edits TOML) |
+
 ## v3.13 (7 Dec 2026)
 
 Owner decisions on models, free tiers only.

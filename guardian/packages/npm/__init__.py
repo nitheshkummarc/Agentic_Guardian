@@ -1,4 +1,4 @@
-"""npm plugin: lockfile inventory, package signals, .npmrc leaks, registry archive refs, reachability."""
+"""npm plugin: lockfile inventory, signals, .npmrc leaks, registry archive refs, reachability, plans."""
 
 from typing import ClassVar
 
@@ -8,6 +8,7 @@ from guardian.core.context import Ctx
 from guardian.core.models import (
     ArchiveRef,
     Component,
+    Fix,
     PluginInventory,
     PluginSignals,
     Reachability,
@@ -23,6 +24,7 @@ from guardian.packages.npm import (
     leaks,
     reachability,
     registry,
+    remedy,
     signals,
 )
 
@@ -89,6 +91,14 @@ class Npm(PackageType):
                 if e.key == f"node_modules/{e.name}" and not e.link:
                     top.setdefault(e.name, set()).add(e.version)
         return reachability.reachability(ctx, components, top)
+
+    def plan_fix(self, ctx: Ctx, name: str, versions: list[str], to: str) -> Fix:
+        """package.json dependency edits, overrides for transitive copies."""
+        return remedy.plan_fix(ctx, self.locks(ctx), name, versions, to)
+
+    def version_key(self, version: str) -> tuple[tuple[int, int | str], ...]:
+        """Semver order: prereleases below their release."""
+        return remedy.version_key(version)
 
     def agent_tools(self, ctx: Ctx) -> list[AgentTool]:
         """find_imports and find_call_sites over the app's own source files."""
