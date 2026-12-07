@@ -17,6 +17,7 @@ from guardian.core.models import ArchiveRef
 # Strongest first; the comparison uses the first one both sides have (Task 4, registry trust).
 ALGS = ("sha512", "sha384", "sha256", "sha1")
 Verdict = Literal["match", "mismatch", "weak", "none"]
+# Caps on reading an untrusted archive: entry count, bytes per file read.
 
 
 class FetchError(Exception):
@@ -83,6 +84,11 @@ def download(
     dest.parent.mkdir(parents=True, exist_ok=True)
     workspace.write_atomic(dest, data)
     return dest
+
+
+def fetched(name: str, version: str) -> str:
+    """Return raw/-relative fetched/<name>@<version>.tgz: the run's copy agent tools may read (R4)."""
+    return "fetched/" + re.sub(r"[^A-Za-z0-9._@-]", "_", f"{name}@{version}") + ".tgz"
 
 
 def _get(url: str, http_cfg: Mapping[str, Any], transport: httpx.BaseTransport | None) -> bytes:

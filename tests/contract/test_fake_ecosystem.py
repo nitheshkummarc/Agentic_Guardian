@@ -30,3 +30,33 @@ def test_without_the_folder_the_files_are_not_claimed(tmp_path: Path) -> None:
     repo = build.build("toy-app", tmp_path / "toy-app")
     s1, s2 = run_steps(repo, plugins.Registry(), tmp_path, config.load())
     assert s1.manifests == [] and s2.components == [] and s2.status == "ok"
+
+
+def test_fake_ecosystem_without_archive_hooks_gets_an_inspection_task(tmp_path: Path) -> None:
+    """toyeco has no archive_ref or base_version: the Inspector task says why; nothing is fetched (D75)."""
+    import time
+
+    from guardian.agents import packages
+    from guardian.agents.harness import Env
+    from guardian.core import evidence, workspace
+    from guardian.core.context import Ctx
+    from guardian.core.models import Priority, Signal
+
+    shutil.copytree(PLUGIN_SRC, tmp_path / "packages" / "toyeco")
+    reg = plugins.discover(tmp_path / "packages")
+    run = workspace.new_run(tmp_path / "runs")
+    cfg = config.load()
+    ctx = Ctx(run, cfg, evidence.Store(run.root / "evidence.jsonl"), run.root / "src", tmp_path / "fetch")
+    env = Env(ctx, reg, None, cfg["agents"], time.monotonic() + 60)
+    sig = Signal(
+        id="S0001", rule="toy-rule", title="t", file="toy.lock", line=1, detail="d", target="package",
+        pattern="attack_pattern", severity=0.5, evidence=[], purl="pkg:toy/alpha@1.0.0", dev=False,
+    )  # fmt: skip
+    prio = Priority(
+        finding="S0001", kind="signal", score=50.0, raw_score=50.0, band="medium", confidence=100,
+        confirmed=True, kev=None, overrides=[], factors=[],
+    )  # fmt: skip
+    task, base, why = packages.inspection_task(env, prio, [sig])
+    assert (base, why) == (None, "no base version: this package type cannot name one")
+    assert task.inputs["fetched"] == ["alpha@1.0.0 not fetched: this package type has no registry archive"]
+    assert not (run.root / "raw" / "fetched").exists()

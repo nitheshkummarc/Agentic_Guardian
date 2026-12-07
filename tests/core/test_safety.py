@@ -91,3 +91,55 @@ def test_consent_requires_a_name() -> None:
         safety.consent("  ", "https://github.com/o/r")
     c = safety.consent("Ana", "https://github.com/o/r")
     assert c.by == "Ana" and c.target == "https://github.com/o/r" and c.at.tzinfo is not None
+
+
+def _tgz(path: Path, files: dict[str, bytes]) -> Path:
+    """Write a gzipped tar holding files at the given member names."""
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as tf:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    return path
+
+
+def test_archive_members_drop_the_top_folder_and_escaping_names(tmp_path: Path) -> None:
+    """package/ prefix removed; ../ names dropped; /etc/passwd is only a path inside the archive."""
+    tgz = _tgz(
+        tmp_path / "a.tgz",
+        {
+            "package/index.js": b"x",
+            "package/lib/a.js": b"yy",
+            "package/../../evil.js": b"z",
+            "/etc/passwd": b"p",
+        },
+    )
+    assert safety.members(tgz) == {"etc/passwd": 1, "package/index.js": 1, "package/lib/a.js": 2}
+    clean = _tgz(tmp_path / "b.tgz", {"package/index.js": b"x", "package/lib/a.js": b"yy"})
+    assert safety.members(clean) == {"index.js": 1, "lib/a.js": 2}
+    assert safety.read_member(clean, "lib/a.js") == b"yy"
+    with pytest.raises(safety.SafetyError, match="not a file"):
+        safety.read_member(clean, "../evil.js")
+
+
+def test_archive_reads_are_capped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """More than MAX_MEMBERS entries is refused; one file is read up to MAX_FILE_BYTES only."""
+    monkeypatch.setattr(safety, "MAX_MEMBERS", 2)
+    monkeypatch.setattr(safety, "MAX_FILE_BYTES", 4)
+    many = _tgz(tmp_path / "m.tgz", {f"package/{n}.js": b"x" for n in range(3)})
+    with pytest.raises(safety.SafetyError, match="more than 2 entries"):
+        safety.members(many)
+    big = _tgz(tmp_path / "b.tgz", {"package/big.js": b"0123456789"})
+    assert safety.read_member(big, "big.js") == b"0123"
+
+
+def test_an_unreadable_archive_is_a_safety_error(tmp_path: Path) -> None:
+    """Bytes that are not a tar archive raise SafetyError, never a tarfile error."""
+    bad = tmp_path / "bad.tgz"
+    bad.write_bytes(b"not an archive")
+    with pytest.raises(safety.SafetyError, match="not a readable archive"):
+        safety.members(bad)
+    with pytest.raises(safety.SafetyError, match="not a readable archive"):
+        safety.read_member(bad, "index.js")

@@ -64,6 +64,10 @@ Data shapes shared across steps (pydantic); step files are validated against the
 | `Opinion` | The AI opinion on one finding: triage, optional challenge and rebuttal, code-decided outcome. | done |
 | `Opinion.calls() -> list[AgentResult]` | Return the agent calls in order: triage, challenge, rebuttal. | done |
 | `S5Result` | steps/s5.json: agent opinions (advice only, R8), the pinned provider and model, call counts. | done |
+| `Inspection` | The AI opinion on one rule-flagged package: inspection, optional challenge and rebuttal (D75). | done |
+| `Inspection.calls() -> list[AgentResult]` | Return the agent calls in order: inspection, challenge, rebuttal. | done |
+| `Review` | The Upgrade Reviewer's opinion on one actionable plan; plan code never reads it (R8, D74). | done |
+| `Review.calls() -> list[AgentResult]` | Return the one agent call. | done |
 | `Edit` | One file change a plan makes (core/edits.py): a JSON key path set, or one line replaced. | done |
 | `Fix` | What a plugin's plan_fix returns: edits, or the reason the plan stays manual. | done |
 | `Plan` | One plan (Task 4): a package to one version through edits, or a manual plan with its reason. | done |
@@ -133,13 +137,17 @@ Hash-chained audit.jsonl (D35): each record holds the hash of the one before it.
 
 ## guardian/core/safety.py
 
-Input safety: git URL allow-list, safe unzip with size and count caps, consent record.
+Input safety: git URL allow-list, capped unzip and fetched-archive reads, consent record.
 
 | Name | Purpose | Status |
 |---|---|---|
 | `SafetyError` | Input refused by a safety rule. | done |
 | `check_git_url(url, allowed_hosts) -> str` | Return url if it is https://<allowed host>/<owner>/<repo>; raise SafetyError otherwise. | done |
 | `safe_unzip(archive, dest, max_bytes, max_files) -> None` | Extract archive under dest; refuse escaping names, links, too many files or too many bytes. | done |
+| `MAX_MEMBERS`, `MAX_FILE_BYTES` | Fetched-archive caps: 5000 entries, 1 MiB read per file. | done |
+| `_files(archive) -> dict[str, TarInfo]` | Return the regular files of a tar archive by path, the shared top folder (npm: package/) removed. | done |
+| `members(archive) -> dict[str, int]` | Return {path: size} of the files in a fetched archive; headers only, nothing extracted or run. | done |
+| `read_member(archive, path) -> bytes` | Return one file of a fetched archive by the path members() gives, cut at MAX_FILE_BYTES. | done |
 | `consent(by, target) -> Consent` | Record that a named person agreed to analyse target; a blank name is refused. | done |
 
 ## guardian/core/base.py
@@ -157,6 +165,7 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 | `PackageType.build_file_signals(ctx, path, text, target) -> list[Signal]` | Install-command signals in one Dockerfile or CI workflow; generic: none. | done |
 | `PackageType.leaks(ctx, paths) -> list[Secret]` | Credentials in this ecosystem's config files at HEAD (kind secret); generic: none. | done |
 | `PackageType.archive_ref(ctx, name, version) -> ArchiveRef \| None` | Registry archive URL and published hashes for name@version; generic: None (fetch not available). | done |
+| `PackageType.base_version(ctx, name, version) -> tuple[str \| None, str]` | Version to diff a flagged package against and where it came from (D75); generic: none. | done |
 | `PackageType.reachability(ctx, components) -> dict[str, Reachability]` | Source-search level per purl; generic: empty, so every finding keeps the prior. | done |
 | `PackageType.agent_tools(ctx) -> list[AgentTool]` | Ecosystem-aware read-only tools for agents (s5); generic: none. | done |
 | `ToolRefused` | A read-only agent tool refuses its arguments; the harness tells the model and the call goes on. | done |
@@ -459,7 +468,9 @@ Build report.json from a run's step files and render the self-contained report.h
 | `_ai_part(r) -> str` | Return the AI summary line: how many findings got an opinion, by which model, values masked. | done |
 | `_overview_score(fid, p) -> str` | Return the band and score cell of a findings or secrets table. | done |
 | `_secrets_part(r) -> str` | Return the secrets table and sections; values are never shown, only a vendor prefix. | done |
-| `_signal(s, refs) -> str` | Return one signal's section: rule, file and line, what matched, score and evidence. | done |
+| `_signal(s, refs, i) -> str` | Return one signal's section: rule, file and line, what matched, score, evidence, inspection. | done |
+| `_inspection(i, refs) -> str` | Return a flagged package's AI opinion block (R14), or nothing when it was not inspected. | done |
+| `_reviews_part(r) -> str` | Return the plan reviews: the Upgrade Reviewer's AI opinion per reviewed plan (R14). | done |
 | `_package_line(g) -> str` | Return the package and dev-or-production row of a package signal, or nothing. | done |
 | `_signals_part(r) -> str` | Return the signals table and sections (Dockerfile, CI and package rules). | done |
 | `render(r) -> str` | Return report.html for a Report: plain HTML and inline CSS, no scripts or outside requests. | done |
@@ -639,6 +650,7 @@ Registry metadata and archives through core/http.py, cached, checked against reg
 | `compare(lock, registry) -> tuple[Verdict, str \| None]` | Compare at the strongest algorithm both sides have; a sha1-only match is weak, never a tamper sign. | done |
 | `registry_json(url, cache, http_cfg, transport) -> Any` | GET registry metadata once per URL; later calls read the copy under cache/meta/ (D63). | done |
 | `download(ref, cache, http_cfg, transport) -> Path` | Download ref.url into cache/archives/ if its registry hash matches; never unpacked here. | done |
+| `fetched(name, version) -> str` | Return raw/-relative fetched/<name>@<version>.tgz: the run's copy agent tools may read (R4). | done |
 | `_get(url, http_cfg, transport) -> bytes` | GET url under the [http] policy; a refusal or failure becomes FetchError. | done |
 
 ## guardian/packages/npm/__init__.py
@@ -648,6 +660,9 @@ npm plugin: lockfile inventory, signals, .npmrc leaks, archive refs, reachabilit
 | Name | Purpose | Status |
 |---|---|---|
 | `Npm` | npm and package-lock.json projects; yarn and pnpm lockfiles stay with Syft's generic inventory. | done |
+| `_private(ctx, name) -> bool` | Return whether name's scope maps to its own registry in an .npmrc; it is never queried (D63). | done |
+| `Npm.archive_ref(ctx, name, version) -> ArchiveRef` | Tarball URL and registry hashes for name@version; private scopes are never queried (D63). | done |
+| `Npm.base_version(ctx, name, version) -> tuple[str \| None, str]` | The base ref's lockfile version when it differs, else the release before version (D75). | done |
 | `Npm.locks(ctx) -> list[inventory.Lock]` | Parse the lockfiles s1 routed to this plugin; npm-shrinkwrap.json wins over package-lock.json. | done |
 | `Npm.inventory(ctx, components) -> PluginInventory` | Add direct, dev, lock lines, bundled origin, edges and gaps from each lockfile. | done |
 | `Npm.signals(ctx, components) -> PluginSignals` | Typosquat, install scripts, non-registry sources and registry integrity per lockfile entry. | done |
@@ -733,6 +748,7 @@ archive_ref: tarball URL and published hashes for name@version from the configur
 | `base_url(ctx) -> str` | Return the configured registry URL with one trailing slash. | done |
 | `archive_ref(ctx, name, version) -> ArchiveRef` | Ask the registry for name@version; raise FetchError when it fails or answers for another package. | done |
 | `created(ctx, name) -> datetime \| None` | Return when name was first published on the registry (time.created), or None when unknown. | done |
+| `previous_release(ctx, name, version, key) -> str \| None` | Return the highest published version below version in key order (D75); None when there is none. | done |
 
 ## guardian/packages/npm/reachability.py
 
@@ -805,6 +821,8 @@ Agent output schemas (R6): no extra fields, enums, length caps; validated by cod
 | `Claim` | One statement with the evidence ids it rests on and an optional exact quote from that evidence. | done |
 | `Triage` | Triage Analyst: is this repo affected, under which conditions, with what impact. | done |
 | `Challenge` | Challenger: agree or disagree with a triage, the counter-evidence, and checks still missing. | done |
+| `Inspect` | Package Inspector: what the flagged package does, indicators with quotes, benign reasons, unknowns. | done |
+| `Upgrade` | Upgrade Reviewer: how likely the plan breaks this app, the usages affected, checks to run. | done |
 | `parse(schema, text) -> tuple[Output \| None, str \| None]` | Return (validated output, None) or (None, short reason); a ```json fence is allowed. | done |
 
 ## guardian/agents/claims.py
@@ -853,7 +871,15 @@ AgentSpec per agent: eligibility, tools, output schema, prompt, safety rule; lim
 |---|---|---|
 | `AgentSpec` | What one agent may see, call and return; the harness enforces every field. | done |
 | `AgentSpec.prompt(boundary) -> str` | Return the system prompt with this call's data boundary filled in (R5). | done |
-| `TRIAGE`, `CHALLENGER` | The Triage Analyst and Challenger specs. | done |
+| `_vuln(p) -> bool` | Only dependency vulnerabilities go to triage; never secret or signal findings (R1). | done |
+| `_signal(p) -> bool` | Signal findings; the orchestrator keeps only package signals, never CI or container ones (R1). | done |
+| `_vuln_or_signal(p) -> bool` | The Challenger reviews triages and inspections. | done |
+| `_actionable(p) -> bool` | Actionable plans with a target version; manual and secret plans get no review. | done |
+| `_triage_safety(out, inputs) -> bool` | A 'not affected' triage argues for safety. | done |
+| `_inspect_safety(out, inputs) -> bool` | A 'benign' inspection argues for safety. | done |
+| `_review_safety(out, inputs) -> bool` | A 'low' breaking risk argues the upgrade is safe. | done |
+| `_challenge_safety(out, inputs) -> bool` | Agreeing with 'no' or 'benign', or disputing 'yes' or 'suspicious', argues for safety. | done |
+| `TRIAGE`, `CHALLENGER`, `INSPECTOR`, `REVIEWER` | The four agent specs. | done |
 
 ## guardian/agents/knowledge.py
 
@@ -898,19 +924,39 @@ Plain-code orchestrator: who runs (R1), the Challenger rule, one rebuttal round,
 | Name | Purpose | Status |
 |---|---|---|
 | `task_inputs(p, v, s2, route) -> dict` | The task document for one finding: scanner facts plus the advisory text (data, R5). | done |
-| `worst_case(agents) -> int` | Most agent calls one run can make with these limits: triage, challenges and rebuttals. | done |
+| `worst_case(agents) -> int` | Most agent calls one run can make: triage, inspections, challenges, rebuttals, reviews (D73). | done |
 | `select(s4, agents) -> list[Priority]` | Top triage_top_n eligible findings by score, ties by id; secrets and signals never qualify (R1). | done |
 | `challenged(opinions, agents) -> list[Opinion]` | Triaged findings the Challenger rule picks: 'no' first, then score at least the minimum or KEV. | done |
 | `outcome(o) -> tuple[Outcome, str]` | Return (outcome, label shown after "AI opinion:"); code, not a model, names a dispute (R9). | done |
 | `investigate(env, s2, s3, s4, run) -> list[Opinion]` | Triage the selected findings, challenge by rule, one rebuttal; no model decides. | done |
+| `_cited(r) -> set[str]` | Evidence ids an agent's kept claims cite. | done |
+| `_verdict(r) -> str \| None` | Return a challenge's verdict, or None without data. | done |
+| `select_packages(s3, s4, agents) -> list[tuple[Priority, list[Signal]]]` | Top inspect_max flagged packages by their highest signal score; CI and container signals never (R1). | done |
+| `select_plans(plans, s4, agents) -> list[Plan]` | Top review_max actionable plans: major upgrades first, then by highest finding score (D73). | done |
+| `inspection_outcome(i) -> tuple[Outcome, str]` | Return (outcome, label) for an inspection; code, not a model, names a dispute (R9). | done |
+| `inspect(env, s3, s4, challenges_left, run) -> list[Inspection]` | Inspect the chosen flagged packages; challenge 'benign' or high scores within the cap; one rebuttal. | done |
+| `review(env, plans, s4, run) -> list[Review]` | Review the top review_max actionable plans (D73); plan code never reads the result (R8). | done |
+
+## guardian/agents/packages.py
+
+Inspector and Reviewer tasks: package archives fetched by code into raw/fetched/, never by an agent.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `CHANGELOG`, `CHANGELOG_LINES` | Top-level changelog file names (changelog, history, changes, releases) and the 400-line cut. | done |
+| `package_name(purl) -> tuple[str, str \| None]` | Return (namespace/name, version) of a purl, as the registry spells the name. | done |
+| `fetch_archive(env, plugin, name, version) -> tuple[str \| None, str]` | Fetch name@version via the plugin's archive_ref into raw/fetched/; return (evidence id, note). | done |
+| `changelog(env, name, version) -> tuple[str \| None, str \| None]` | Store the archive's top-level changelog (first 400 lines) as package text; (evidence id, text). | done |
+| `inspection_task(env, p, signals) -> tuple[Task, str \| None, str \| None]` | Fetch the flagged version and its base (D75); return the task, the base version and why it has none. | done |
+| `review_task(env, plan, scores) -> Task` | The plan, its edits and the target archive's changelog (or why there is none) for the Reviewer. | done |
 
 ## guardian/agents/prompts/
 
-`triage_analyst.md`, `challenger.md`: system prompts with the `{boundary}` placeholder, the data rule, the evidence id format with one valid and one invalid claim, and length caps per field.
+`triage_analyst.md`, `challenger.md`, `package_inspector.md`, `upgrade_reviewer.md`: system prompts with the `{boundary}` placeholder, the data rule, the evidence id format with one valid and one invalid claim, and length caps per field.
 
 ## guardian/steps/s5_investigate.py
 
-s5 investigate: AI opinions on selected vulnerability findings through the harness; never a score.
+s5 investigate: AI opinions on selected findings, flagged packages and plans through the harness; never a score.
 
 | Name | Purpose | Status |
 |---|---|---|
@@ -920,13 +966,19 @@ s5 investigate: AI opinions on selected vulnerability findings through the harne
 
 ## guardian/packages/npm/agent_tools.py
 
-npm agent tools: find_imports and find_call_sites over the app's own source files (read-only).
+npm agent tools: imports and call sites in the app's own files; files and diffs of fetched archives (read-only).
 
 | Name | Purpose | Status |
 |---|---|---|
 | `_package(args) -> str` | Read the package name argument. | done |
 | `find_imports(ctx, args) -> ToolOut` | List the app files and lines that require or import the package. | done |
 | `find_call_sites(ctx, args) -> ToolOut` | List lines that use a name bound to the package's import (x.f(...), f(...)); at most 50 lines. | done |
+| `_archive(ctx, args, key) -> tuple[str, str, Path]` | Return (name, version, raw/fetched copy) for the package and version arguments; only fetched copies. | done |
+| `_members(path) -> dict[str, int]` | Return {path: size} of a fetched archive; an unreadable archive is a refusal. | done |
+| `_text(path, member) -> list[str]` | Return one archive file as lines; binary files are refused. | done |
+| `list_package_files(ctx, args) -> ToolOut` | List the files and sizes of a fetched package archive (headers only, nothing unpacked or run). | done |
+| `read_package_file(ctx, args) -> ToolOut` | Return up to 200 numbered lines of one file in a fetched package archive; prose is self-description. | done |
+| `read_diff(ctx, args) -> ToolOut` | Return a unified diff of one file between the base and the inspected version (at most 200 lines). | done |
 | `agent_tools() -> list[AgentTool]` | Return the npm tools offered to agents next to the generic ones. | done |
 
 ## tests/agents/eval/runner.py (test infrastructure)
@@ -938,11 +990,20 @@ Agent eval runner: each labelled case runs N times through run_agent; counts, ne
 | `load(path) -> list[dict]` | Return the cases; a challenger case gets its base case's finding and files merged in. | done |
 | `Outcome` | One run of one case: the answer, whether it matched the label, and the egress check. | done |
 | `_purl_name(purl) -> str` | Return the display name of a purl (namespace/name). | done |
-| `_build(case, root) -> tuple[Ctx, Task, dict]` | Write the case repo and a run with s2 and the finding's evidence; return ctx, task, planted keys. | done |
+| `tgz(files) -> bytes` | Return an npm-style tarball: every file under package/. | done |
+| `Registry` | npm registry answers for given packages: packument, version documents with sha512, tarballs. | done |
+| `Registry.handle(request) -> httpx.Response` | Answer one registry or tarball request; anything else is 404. | done |
+| `_repo(case, root) -> tuple[Run, Store, dict]` | Write the case repo (planted fake keys filled in) into a new run; return run, store, keys. | done |
+| `_offline(run, store, cfg, reg) -> Ctx` | A Ctx whose registry is the case's mock and whose fetch cache is inside the run. | done |
+| `_signal_priority(finding, score) -> Priority` | A signal priority for an eval case; agents never read scores back (R8). | done |
+| `_package_case(case, root) -> tuple[Ctx, MakeTask, dict]` | Package Inspector case: a flagged npm package served by a mock registry with its earlier releases. | done |
+| `_plan_case(case, root) -> tuple[Ctx, MakeTask, dict]` | Upgrade Reviewer case: an actionable plan; a mock registry serves its target archive and changelog. | done |
+| `_build(case, root) -> tuple[Ctx, MakeTask, dict]` | Write the case repo and run state for the case's agent; return ctx, task maker, planted keys. | done |
+| `_vuln_case(case, root) -> tuple[Ctx, MakeTask, dict]` | Triage or Challenger case: s2 with the finding's dependency path and its evidence. | done |
 | `run_case(case, model, root, budget_s) -> Outcome` | Run one case once with model; an egress case also checks no planted value left the snapshot. | done |
-| `evaluate(cases, model, root, runs, budget_s) -> dict` | Run every case runs times; return counts per agent and split, and every outcome. | done |
+| `evaluate(cases, model, root, runs, budget_s, models) -> dict` | Run every case runs times (models: per-agent overrides); return counts per agent, split; outcomes. | done |
 | `lines(report) -> list[str]` | Return "matched the label in X of Y runs (model, date)" per agent and split. | done |
-| `main(argv) -> int` | Run the eval on the live model (no replay cache: each run asks again), or record not_run; `--model` evaluates another id. | done |
+| `main(argv) -> int` | Run the eval on the live model (no replay cache: each run asks again), or record not_run; `--model` evaluates another id, `--agent` and `--split` pick the cases. | done |
 
 ## tests/agents/conftest.py (test infrastructure)
 

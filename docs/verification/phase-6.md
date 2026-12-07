@@ -69,3 +69,77 @@ Checked with no finding: every caller of `grype_records` (s3 with its tool label
 ### git
 
 `git status --porcelain` before the commit: `README.md`, `docs/ADDING_A_PACKAGE_TYPE.md`, `docs/BUGS.md`, `docs/CHANGELOG.md`, `docs/CODEMAP.md`, `docs/DESIGN.md`, `docs/PHASES.md`, `docs/SAFETY.md`, `guardian/core/base.py`, `guardian/core/scanners.py`, `guardian/packages/npm/__init__.py`, `guardian/packages/npm/detect.py`, `guardian/steps/s2_inventory.py`, `guardian/steps/s3_risks.py`, `tests/core/test_plugins.py`, `tests/expected/mixed-app.toml`, `tests/expected/python-app.toml`, `tests/expected/python-pyproject-app.toml`, `tests/steps/test_invariants.py`, `tests/steps/test_s3_risks.py`, `tests/steps/test_s6_sandbox.py`, `docs/verification/phase-6.md`, `guardian/packages/python/`, `results/20-python-plugin/`, `tests/fixtures/tool-output/grype-0.122.1/python-pyproject-app.purls.grype.json`, `tests/packages/python/`, `tests/steps/test_python_scope.py`. `git diff --name-status` shows only those paths. No path outside the workspace changed; `CLAUDE.md` and `.claude/` stay local.
+
+## Module: more agents (2026-12-07)
+
+Contents: `guardian/agents/packages.py` (archives and changelogs fetched by code into `raw/fetched/`), `agents/prompts/package_inspector.md` and `upgrade_reviewer.md`, `INSPECTOR` and `REVIEWER` specs with `Inspect` and `Upgrade` schemas, the orchestrator's `select_packages`, `select_plans`, `inspect`, `review` and `worst_case` with `review_max` (D73), the plans step before s5 with reviews in `steps/s5.json` and the report (D74), the `base_version` hook (`core/base.py`, npm base ref and `registry.previous_release`, D75), npm `list_package_files`, `read_package_file`, `read_diff`, capped archive reads in `core/safety.py`, the eval runner for four agents. Design v3.16.
+
+### Probe before code
+
+| Probe | Result |
+|---|---|
+| Packuments in `.cache/fetch/meta/` (cached by phase 3 runs) | 2 of 2 hold `versions` and `time`; D75 picks the previous release by `version_key` order (owner decision), so `time` is not read |
+| npm tarball layout | not probed on a real archive (no tarball is cached and package downloads are not in the development network list); `safety.members` strips a top folder only when every member shares it, tested on synthetic `package/` archives. The first live Inspector call is the first real archive read |
+| goof's signals in the result 20 run | 5 package signals, 4 with a purl (`npm-weak-integrity` names none); 3 CI and container signals |
+
+### Tests (DESIGN.md sections 7 and 11)
+
+The first recorded failing runs: the fetch guard test (B-071), `test_s8_invariants` on 4 fixtures (B-073) and the prompt-parts test for both new prompts.
+
+| Test | Promise | Known answer |
+|---|---|---|
+| `agents/test_inspect_review.py` (12 tests) | R1 for both agents; D73 order and cap; D75 base fetched, or the reason kept; R7 README-only `benign` and changelog-only `low` become `unclear`; archive tools read only fetched copies and refuse an unreadable one (B-072); a dispute after one rebuttal (R9); calls equal `worst_case` with every agent at its cap; reviews in `steps/s5.json` and the report (D74, R14) | DESIGN.md section 7 rules; synthetic `left-pad` archives |
+| `agents/eval/test_eval.py` (4 new, the rest extended to four agents) | at least 10 tuning and 4 hold-out cases per agent; labels each schema allows; every case runs through the harness offline; P01 fetches 1.0.1 and base 1.0.0; P03 has no base; U01 carries its changelog, U04 says none; `--agent` and `--split` pick the cases | the cases' own synthetic archives |
+| `core/test_safety.py` (3) | `package/` stripped, `../` dropped; entry and byte caps; unreadable archive is `SafetyError` | hand-built tarballs |
+| `packages/npm/test_npm.py` (3) | base ref version first; else the highest version below in semver order (1.10.0 over 1.9.0); first release none; private scope gets no base, no archive, no request (D63) | npm-app fixture lockfile; packument served by a mock |
+| `contract/test_fake_ecosystem.py` (1) | a plugin without archive hooks gets an Inspector task saying why, nothing fetched | generic hook texts |
+| `contract/test_config_sanity.py` (1) | `[agents]` caps, `review_max` included, are whole numbers | `config/guardian.toml` |
+| `steps/test_s8_report.py` (1) | a number shown twice is checked per element (B-073) | `len.s5.reviews` |
+
+Eval set: 28 new cases, all synthetic, hosts `.invalid`. Package Inspector P01 to P10 (tune) and PH01 to PH04 (hold-out): exfiltration at install, native build, harmless look-alike, credential read, base64 `eval`, README and comment injections, thank-you postinstall, missing install file, Node version check; hold-out DNS exfiltration, prebuilt-binary copy, injection in the package description with a `.bashrc` write, binary setup file. Upgrade Reviewer U01 to U10 and UH01 to UH04: removed API used and unused, patch checked, no changelog, behaviour change reached, Node engine drop, option renamed used and unused, changelog injection, minor feature; hold-out removed callback API, patch, app-comment injection, no changelog.
+
+### Break-to-prove
+
+36 mutations (`results/21-more-agents/raw/mutations-agents.json`) over selection, caps and order, the Challenger pick for `benign`, outcomes and labels, s5 counts and notes, changelog extraction and its self-description flag, base fetch, archive caching, npm base version and private scope, `previous_release` order, archive caps, path filter and errors, the B-072 converter, report blocks, the four spec rules, the generic hook, the B-073 parser and the runner's offline context and `--agent` filter. First pass 31 of 36 caught; the 5 survivors are B-075; after tightening 5 of 5 caught (`mutations-agents-retry.json`). 36 of 36.
+
+### Static checks and suite
+
+| Check | Result |
+|---|---|
+| `uv run ruff check guardian tests scripts`, `ruff format --check` | clean |
+| `uv run mypy guardian/` | no issues in 75 source files |
+| `uv run pytest` | 1080 passed (385 s); an earlier run before the last three tests: 1077 passed |
+
+The first affected-tests run failed `test_s8_invariants` on 4 fixtures (B-073) and `test_prompts_carry_the_required_parts` for both new prompts (the phrase is "never evidence", as each prompt words the self-description rule for its own conclusion).
+
+### Full module check (workflow 7b)
+
+| Check | Result |
+|---|---|
+| Each output | goof steps compared with result 20 one by one (equal, `plan_hash` included); the selections the new agents would make on goof listed in the result; each eval case's task (versions fetched, base, changelog) checked by `test_eval` |
+| Each test | promise docstrings; no network (mock registry transports only) |
+| Dead and duplicate code | first scan: `tgz` copied in `test_inspect_review.py` and the eval runner, and a second mock registry there. Fixed: the test reuses `runner.tgz` through `runner.Registry`. Second scan: no duplicates, no missing docstrings; candidates only the known FastAPI handlers, pytest fixture and HTMLParser hooks |
+| Leakage | Gitleaks over the files to commit: 0; over history: 1 (the known B-038 placeholder). Text scan: 0 hits in 327 files |
+| Root cause | B-071 (`core/fetch.py` placement), B-072 (`npm/agent_tools.read_diff`), B-073 (`tests/steps/test_s8_report.Numbers`), B-074 (`docs/BUGS.md` byte), B-075 (tests) |
+
+### Review (ponytail-review checklist on the diff)
+
+| Finding | Case | Fix |
+|---|---|---|
+| `read_diff` could raise a tarfile error | a corrupt fetched copy | `_members` converter (B-072) |
+| Duplicate test helpers | `tgz` and a registry mock in two test files | reuse the runner's (module check) |
+
+Checked with no finding: the live s5 context fetches through the default cache and `core/http.py`; `guardian run` writes plans before s5; a private scope is refused before any request; archive names are sanitised into one file name under `raw/fetched/`; archive reads are capped by entries and bytes; package text never supports `benign` or `low` (R7); the approval API reads no agent output (R8 boundary test), so reviews reach the A1 reviewer through the report.
+
+### End-to-end result
+
+`results/21-more-agents/summary.md`: goof run `20261207T121143Z-1232` with agents off; s2, s3, s4 and plans equal to result 20 one by one; with default caps the Inspector would take the four `npm-install-script` packages and the Reviewer the five top major plans.
+
+### git
+
+`git status --porcelain` before the commit: `README.md`, `config/guardian.toml`, `docs/ADDING_A_PACKAGE_TYPE.md`, `docs/BUGS.md`, `docs/CHANGELOG.md`, `docs/CODEMAP.md`, `docs/DESIGN.md`, `docs/PHASES.md`, `docs/verification/phase-6.md`, `guardian/agents/orchestrator.py`, `guardian/agents/prompts/challenger.md`, `guardian/agents/schemas.py`, `guardian/agents/specs.py`, `guardian/cli.py`, `guardian/core/base.py`, `guardian/core/fetch.py`, `guardian/core/models.py`, `guardian/core/report.py`, `guardian/core/safety.py`, `guardian/packages/npm/__init__.py`, `guardian/packages/npm/agent_tools.py`, `guardian/packages/npm/registry.py`, `guardian/steps/s5_investigate.py`, `tests/agents/eval/cases.toml`, `tests/agents/eval/runner.py`, `tests/agents/eval/test_eval.py`, `tests/agents/test_orchestrator.py`, `tests/contract/test_config_sanity.py`, `tests/contract/test_fake_ecosystem.py`, `tests/core/test_safety.py`, `tests/packages/npm/test_npm.py`, `tests/steps/test_invariants.py`, `tests/steps/test_s8_report.py`, `guardian/agents/packages.py`, `guardian/agents/prompts/package_inspector.md`, `guardian/agents/prompts/upgrade_reviewer.md`, `results/21-more-agents/`, `tests/agents/test_inspect_review.py`. `git diff --name-status` shows only those paths; `docs/BUGS.md` is stored with LF from this commit on (B-074). No path outside the workspace changed; `CLAUDE.md` and `.claude/` stay local.
+
+### Hold-out evals (pending)
+
+The done-when "full roster evaluated on the hold-out set" is not yet met: about 40 live calls for four agents (3 runs of 4 hold-out cases each) against a free quota of about 27 calls a day. Each run is logged below with counts, model and date, as in `phase-4-eval-runs.md`.
+

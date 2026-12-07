@@ -138,6 +138,7 @@ max_target_megabytes = 10
 [agents]
 triage_top_n = 5
 inspect_max = 5
+review_max = 5               # Upgrade Reviewer calls per run: majors first, then by finding score (D73)
 challenge_min_score = 65
 challenge_max = 5
 budget_s = 180

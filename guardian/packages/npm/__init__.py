@@ -1,8 +1,9 @@
 """npm plugin: lockfile inventory, signals, .npmrc leaks, archive refs, reachability, plans, sandbox."""
 
+from dataclasses import replace
 from typing import ClassVar
 
-from guardian.core import evidence
+from guardian.core import evidence, fetch
 from guardian.core.base import AgentTool, BuildTarget, PackageType, SandboxPlan
 from guardian.core.context import Ctx
 from guardian.core.models import (
@@ -29,6 +30,11 @@ from guardian.packages.npm import (
     signals,
 )
 from guardian.packages.npm import sandbox as npm_sandbox
+
+
+def _private(ctx: Ctx, name: str) -> bool:
+    """Return whether name's scope maps to its own registry in an .npmrc; it is never queried (D63)."""
+    return name.startswith("@") and name.split("/", 1)[0] in signals.private_scopes(ctx)
 
 
 class Npm(PackageType):
@@ -78,8 +84,29 @@ class Npm(PackageType):
         return leaks.leaks(ctx, paths)
 
     def archive_ref(self, ctx: Ctx, name: str, version: str) -> ArchiveRef:
-        """Tarball URL and registry hashes for name@version."""
+        """Tarball URL and registry hashes for name@version; private scopes are never queried (D63)."""
+        if _private(ctx, name):
+            raise fetch.FetchError(f"{name}: private scope, registry not queried")
         return registry.archive_ref(ctx, name, version)
+
+    def base_version(self, ctx: Ctx, name: str, version: str) -> tuple[str | None, str]:
+        """The base ref's lockfile version when it differs, else the release before version (D75)."""
+        base = ctx.run.root / "base"
+        try:
+            locks = self.locks(replace(ctx, snapshot=base)) if base.is_dir() else []
+        except (OSError, ValueError):  # the base ref may lack a lockfile the target has
+            locks = []
+        for lock in locks:
+            old = lock.entries.get(f"node_modules/{name}")
+            if old is not None and old.version != version:
+                return old.version, f"version in the base ref ({lock.path})"
+        if _private(ctx, name):
+            return None, "no base version: private scope, registry not queried"
+        try:
+            prev = registry.previous_release(ctx, name, version, remedy.version_key)
+        except fetch.FetchError as e:
+            return None, f"no base version: {e}"
+        return (prev, "release published before it") if prev else (None, "no base version: first release")
 
     def reachability(self, ctx: Ctx, components: list[Component]) -> dict[str, Reachability]:
         """Import search over the app's own source files."""

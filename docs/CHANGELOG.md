@@ -1,5 +1,17 @@
 # Design changelog
 
+## v3.16 (7 Dec 2026)
+
+Phase 6 more agents; three owner decisions.
+
+| Area | Change |
+|---|---|
+| Agents | Package Inspector and Upgrade Reviewer built (`agents/packages.py`); archives fetched by code into `raw/fetched/`, agents read only those copies; package text never supports `benign` or `low` (R7) |
+| Budget | `[agents] review_max = 5`, majors first, then by finding score; unreviewed count noted; worst case adds `review_max` (owner, D73) |
+| Steps | the plans step runs before the agent stage; reviews in `steps/s5.json` keyed by plan id, shown in the report; plan and approval code never read them (owner, D74) |
+| Plugin contract | new hook `base_version`: base ref lockfile version, else the release before, else none (owner, D75) |
+| Structure | capped archive reads in `core/safety.py`; `core/fetch.py` downloads and hashes only |
+
 ## v3.15 (7 Dec 2026)
 
 Phase 6 Python plugin; one owner decision.

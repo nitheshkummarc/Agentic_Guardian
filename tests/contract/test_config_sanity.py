@@ -41,3 +41,10 @@ def test_no_analysis_target_in_defaults() -> None:
     """The defaults name no repository to analyse (D52): only hosts, never an owner/repo path."""
     text = config.DEFAULT_PATH.read_text(encoding="utf-8")
     assert re.search(r"github\.com/[\w.-]+/[\w.-]+", text) is None
+
+
+def test_agent_call_caps_are_whole_numbers() -> None:
+    """[agents] call caps, review_max included (D73), are integers of 0 or more: worst_case adds them."""
+    agents = config.load()["agents"]
+    for key in ("triage_top_n", "inspect_max", "review_max", "challenge_max"):
+        assert isinstance(agents[key], int) and not isinstance(agents[key], bool) and agents[key] >= 0, key

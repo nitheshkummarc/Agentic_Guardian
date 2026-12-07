@@ -14,6 +14,7 @@ from guardian.core.models import (
     Edge,
     EvidenceRef,
     Finding,
+    Inspection,
     Opinion,
     Priority,
     Report,
@@ -106,13 +107,10 @@ def build(run: workspace.Run) -> Report:
     cited |= {e for p in scored.values() for f in p.factors for e in f.evidence}
     cited |= {s.evidence for s in (s4.intel if s4 else []) if s.evidence}
     opinions = s5.opinions if s5 else []
-    cited |= {
-        e
-        for o in opinions
-        for r in o.calls()
-        for c in (r.data or {}).get("claims", [])
-        for e in c["evidence"]
-    }
+    inspections, reviews = (s5.inspections, s5.reviews) if s5 else ([], [])
+    calls = [r for o in opinions for r in o.calls()] + [r for i in inspections for r in i.calls()]
+    calls += [x.review for x in reviews]
+    cited |= {e for r in calls for c in (r.data or {}).get("claims", []) for e in c["evidence"]}
     store = evidence.Store(run.root / "evidence.jsonl")
     log = run.root / "audit.jsonl"
     return Report(
@@ -129,6 +127,8 @@ def build(run: workspace.Run) -> Report:
         secrets=secrets,
         signals=signals,
         opinions=opinions,
+        inspections=inspections,
+        reviews=reviews,
         evidence={e: _evidence(store, e) for e in sorted(cited)},
         audit_checked=log.is_file(),
         audit_broken=audit.verify(log) if log.is_file() else None,
@@ -270,12 +270,20 @@ def _agent_block(title: str, r: AgentResult | None, refs: dict[str, EvidenceRef]
         return head + f'<p class="muted">No output used{": " + escape(r.note) if r.note else ""}.</p>'
     d = r.data
     lines = []
-    for key in ("affected", "verdict"):
+    for key in ("affected", "verdict", "breaking_risk"):
         if key in d:
-            lines.append(f"<p>{escape(key)}: <strong>{escape(str(d[key]))}</strong></p>")
-    if d.get("impact"):
-        lines.append(f"<p>Impact: {escape(d['impact'])}</p>")
-    for key, label in (("conditions", "Conditions"), ("missing_checks", "Checks still missing")):
+            lines.append(f"<p>{escape(key.replace('_', ' '))}: <strong>{escape(str(d[key]))}</strong></p>")
+    for key, label in (("impact", "Impact"), ("behaviour", "Behaviour")):
+        if d.get(key):
+            lines.append(f"<p>{label}: {escape(d[key])}</p>")
+    for key, label in (
+        ("conditions", "Conditions"),
+        ("missing_checks", "Checks still missing"),
+        ("benign", "Harmless explanations"),
+        ("unknowns", "Not checked"),
+        ("usages", "App usages affected"),
+        ("checks", "Checks to run"),
+    ):
         if d.get(key):
             lines.append(f"<p>{label}: {escape('; '.join(d[key]))}</p>")
     claims = "".join(
@@ -311,6 +319,45 @@ def _opinion(o: Opinion | None, refs: dict[str, EvidenceRef]) -> str:
         f'<div class="ai"><h4>AI opinion: {escape(o.label)}</h4>'
         '<p class="muted">Advice from a language model, checked against the evidence by code. '
         f"It never changes the score.</p>{parts}</div>"
+    )
+
+
+def _inspection(i: Inspection | None, refs: dict[str, EvidenceRef]) -> str:
+    """Return a flagged package's AI opinion block (R14), or nothing when it was not inspected."""
+    if i is None:
+        return ""
+    base = (
+        f"base version {escape(i.base_version)}"
+        if i.base_version
+        else escape(i.base_note or "no base version")
+    )
+    parts = "".join(
+        _agent_block(t, r, refs)
+        for t, r in (
+            ("Package Inspector", i.inspection),
+            ("Challenger", i.challenge),
+            ("Package Inspector rebuttal", i.rebuttal),
+        )
+    )
+    return (
+        f'<div class="ai"><h4>AI opinion: {escape(i.label)}</h4>'
+        f'<p class="muted">Advice from a language model that read {escape(i.version)} ({base}); '
+        f"nothing was run. It never changes the score.</p>{parts}</div>"
+    )
+
+
+def _reviews_part(r: Report) -> str:
+    """Return the plan reviews: the Upgrade Reviewer's AI opinion per reviewed plan (R14)."""
+    if not r.reviews:
+        return ""
+    items = "".join(
+        f'<div class="ai"><h4>{escape(x.plan)} {escape(x.package)} to {escape(x.to_version)}: '
+        f"AI opinion: {escape(x.label)}</h4>{_agent_block('Upgrade Reviewer', x.review, r.evidence)}</div>"
+        for x in r.reviews
+    )
+    return (
+        f"<h2>Plan reviews</h2><p>{_k('len.s5.reviews', len(r.reviews))} plans reviewed by a language model "
+        "for breaking changes. Advice only: it never changes a plan or its target version.</p>" + items
     )
 
 
@@ -351,7 +398,8 @@ def _finding(f: Finding, refs: dict[str, EvidenceRef], o: Opinion | None = None)
 
 def _ai_part(r: Report) -> str:
     """Return the AI summary line: how many findings got an opinion, by which model, values masked."""
-    calls = [c for o in r.opinions for c in o.calls()]
+    calls = [c for o in r.opinions for c in o.calls()] + [c for i in r.inspections for c in i.calls()]
+    calls += [x.review for x in r.reviews]
     if not calls:
         return "<p>AI opinion: none. No agent ran in this run (see step s5).</p>"
     models = ", ".join(sorted({f"{c.provider} {c.model}" for c in calls}))
@@ -366,7 +414,9 @@ def _ai_part(r: Report) -> str:
         else ""
     )
     return (
-        f"<p>AI opinion on {_k('len.s5.opinions', len(r.opinions))} findings from {escape(models)}: "
+        f"<p>AI opinion on {_k('len.s5.opinions', len(r.opinions))} findings, "
+        f"{_k('len.s5.inspections', len(r.inspections))} flagged packages and "
+        f"{_k('len.s5.reviews', len(r.reviews))} plans from {escape(models)}: "
         f"advice shown beside the facts, never used in a score. {dropped} claims dropped by the evidence "
         f"check. {masked} values masked before AI analysis.{fallback}</p>"
     )
@@ -425,8 +475,8 @@ def _secrets_part(r: Report) -> str:
     )
 
 
-def _signal(s: SignalFinding, refs: dict[str, EvidenceRef]) -> str:
-    """Return one signal's section: rule, file and line, what matched, score and evidence."""
+def _signal(s: SignalFinding, refs: dict[str, EvidenceRef], i: Inspection | None = None) -> str:
+    """Return one signal's section: rule, file and line, what matched, score, evidence, inspection."""
     g, p = s.signal, s.priority
     return (
         f'<section class="finding" id="{escape(g.id)}"><h3>{escape(g.id)} {escape(g.title)}</h3>'
@@ -435,7 +485,8 @@ def _signal(s: SignalFinding, refs: dict[str, EvidenceRef]) -> str:
         f"<dt>Where</dt><dd><code>{escape(g.file)}</code> {f'line {g.line}' if g.line else 'whole file'}</dd>"
         f"{_package_line(g)}"
         f"<dt>Matched</dt><dd><code>{escape(g.detail)}</code></dd></dl>"
-        f"{_factors(p)}<h4>Evidence</h4><ul>{_evidence_items(g.evidence, refs)}</ul></section>"
+        f"{_factors(p)}<h4>Evidence</h4><ul>{_evidence_items(g.evidence, refs)}</ul>"
+        f"{_inspection(i, refs)}</section>"
     )
 
 
@@ -452,6 +503,7 @@ def _signals_part(r: Report) -> str:
     """Return the signals table and sections (Dockerfile, CI and package rules)."""
     if not r.signals:
         return "<h2>Signals</h2><p>No Dockerfile, CI or package signal found.</p>"
+    inspected = {i.finding: i for i in r.inspections}
     rows = "".join(
         f'<tr><td><a href="#{escape(s.signal.id)}">{escape(s.signal.id)}</a></td>'
         f"<td>{_overview_score(s.signal.id, s.priority)}</td><td>{escape(s.signal.rule)}</td>"
@@ -461,7 +513,7 @@ def _signals_part(r: Report) -> str:
     return (
         '<h2>Signals</h2><div class="scroll"><table><tr><th>Signal</th><th>Band and score</th><th>Rule</th>'
         f"<th>File</th><th>Line</th></tr>{rows}</table></div>"
-        f"{''.join(_signal(s, r.evidence) for s in r.signals)}"
+        f"{''.join(_signal(s, r.evidence, inspected.get(s.signal.id)) for s in r.signals)}"
     )
 
 
@@ -539,7 +591,7 @@ def render(r: Report) -> str:
         "<tr><th>Finding</th><th>Band and score</th>"
         f"<th>Package</th><th>Advisory</th><th>KEV</th><th>Fixed in</th></tr>{rows}</table></div>"
         f"{''.join(_finding(f, r.evidence, opinion.get(f.vuln.id)) for f in r.findings)}"
-        f"{_secrets_part(r)}{_signals_part(r)}"
+        f"{_secrets_part(r)}{_signals_part(r)}{_reviews_part(r)}"
         f"<h2>Integrity</h2><p>{audit_line}</p>"
     )
     return (

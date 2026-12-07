@@ -21,8 +21,9 @@ Override only what the ecosystem improves; everything else keeps the generic def
 | `build_file_signals(ctx, path, text, target)` | s3 | none | signals for one Dockerfile (`container`) or workflow (`ci`) |
 | `leaks(ctx, paths)` | s3 | none | `Secret` records for credentials in ecosystem config; never the value |
 | `archive_ref(ctx, name, version)` | s3, s5 | `None` | `ArchiveRef`: registry archive URL and published hashes, through `core/fetch.py` |
+| `base_version(ctx, name, version)` | s5 | `(None, "no base version: this package type cannot name one")` | `(version, note)`: the version the Package Inspector diffs against: the base ref's lockfile version when it differs, else the release before (D75); never query a private name |
 | `reachability(ctx, components)` | s4 | `{}` | purl -> `Reachability` (R0 or R1 with import sites and evidence) |
-| `agent_tools(ctx)` | s5 | none | `AgentTool` list: read-only tools for agents; raise `ToolRefused` for bad arguments |
+| `agent_tools(ctx)` | s5 | none | `AgentTool` list: read-only tools for agents; raise `ToolRefused` for bad arguments. Archive tools read only the run's copies under `raw/fetched/` (`fetch.fetched`) through `safety.members` and `safety.read_member`; mark README and changelog text `self_description` |
 | `norm_name`, `version_key` | all | lowercase; numeric parts | ecosystem name and version rules |
 
 `Ctx` gives the run, the config, the evidence store, the snapshot path (`src/`), the fetch cache and an optional HTTP transport for tests.

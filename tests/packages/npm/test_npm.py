@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from guardian.core import config, evidence, plugins, workspace
+from guardian.core import config, evidence, fetch, plugins, workspace
 from guardian.core.base import ToolRefused
 from guardian.core.context import Ctx
 from guardian.core.models import S2Result
@@ -422,8 +422,6 @@ def test_archive_ref_reads_dist_and_encodes_scoped_names(tmp_path: Path) -> None
 
 def test_archive_ref_refuses_an_answer_for_another_package(tmp_path: Path) -> None:
     """A registry document whose name or version differs from the request is a FetchError."""
-    from guardian.core import fetch
-
     body = (REGISTRY / "ms@2.0.0.json").read_bytes()
     t = httpx.MockTransport(lambda r: httpx.Response(200, content=body))
     ctx = Ctx(None, CFG, evidence.Store(tmp_path / "ev.jsonl"), tmp_path, tmp_path / "f", t)  # type: ignore[arg-type]
@@ -574,3 +572,56 @@ def test_agent_tools_find_imports_and_call_sites(tmp_path: Path) -> None:
     ]
     with pytest.raises(ToolRefused):
         tools["find_imports"].run(ctx, {"package": "../etc"})
+
+
+def _base_ctx(
+    tmp: Path, versions: list[str], seen: list[str], base_lock: dict[str, Any] | None = None
+) -> Ctx:
+    """npm-app through s1 (routes package-lock.json); the registry lists ms versions; optional base lock."""
+    repo = build.build("npm-app", tmp / "fixtures" / "npm-app")
+    run, _ = s1_intake.intake(str(repo), consent_by="Tester", cfg=CFG, runs_dir=tmp / "runs", registry=REAL)
+    src = run.root / "src"
+    if base_lock is not None:
+        (run.root / "base").mkdir()
+        (run.root / "base" / "package-lock.json").write_text(json.dumps(base_lock), encoding="utf-8")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        """Serve the packument of ms."""
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"name": "ms", "versions": dict.fromkeys(versions, {})})
+
+    return Ctx(
+        run, CFG, evidence.Store(run.root / "ev.jsonl"), src, tmp / "fetch", httpx.MockTransport(answer)
+    )
+
+
+def test_base_version_prefers_the_base_ref_lockfile(tmp_path: Path) -> None:
+    """D75: the --base-ref lockfile's version, when it differs, is the base; the registry is not asked."""
+    lock = {"lockfileVersion": 3, "packages": {"": {"name": "app"}, "node_modules/ms": {"version": "2.0.0"}}}
+    seen: list[str] = []
+    ctx = _base_ctx(tmp_path, ["2.0.0", "2.1.0"], seen, lock)
+    assert NPM.base_version(ctx, "ms", "2.1.0") == ("2.0.0", "version in the base ref (package-lock.json)")
+    assert seen == []
+
+
+def test_base_version_falls_back_to_the_release_before_in_version_order(tmp_path: Path) -> None:
+    """Same version in the base ref: the highest version below, in version order, not text (1.10 > 1.9)."""
+    lock = {"lockfileVersion": 3, "packages": {"": {"name": "app"}, "node_modules/ms": {"version": "2.0.0"}}}
+    seen: list[str] = []
+    ctx = _base_ctx(tmp_path, ["1.9.0", "1.10.0", "2.0.0", "3.0.0"], seen, lock)
+    assert NPM.base_version(ctx, "ms", "2.0.0") == ("1.10.0", "release published before it")
+    assert seen == ["https://registry.npmjs.org/ms"]
+
+
+def test_base_version_first_release_and_private_scope(tmp_path: Path) -> None:
+    """The only version has no base; a private scope gets no base and no archive, and no request (D63)."""
+    seen: list[str] = []
+    ctx = _base_ctx(tmp_path / "a", ["1.0.0"], seen)
+    assert NPM.base_version(ctx, "ms", "1.0.0") == (None, "no base version: first release")
+    private = _base_ctx(tmp_path / "b", ["1.0.0", "2.0.0"], seen)
+    (private.snapshot / ".npmrc").write_text("@corp:registry=https://npm.corp.invalid/\n", encoding="utf-8")
+    got = NPM.base_version(private, "@corp/billing", "2.0.0")
+    assert got == (None, "no base version: private scope, registry not queried")
+    with pytest.raises(fetch.FetchError, match="private scope"):
+        NPM.archive_ref(private, "@corp/billing", "2.0.0")
+    assert seen == ["https://registry.npmjs.org/ms"]

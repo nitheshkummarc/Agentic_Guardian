@@ -41,26 +41,33 @@ def make_run(tmp_path: Path, name: str, steps: tuple[str, ...] = ("s2", "s3", "s
 
 
 class Numbers(HTMLParser):
-    """Collect the text of every element that carries a data-k key."""
+    """Collect the text of every element that carries a data-k key; a repeated key must show the same text."""
 
     def __init__(self) -> None:
         """Start with no keys."""
         super().__init__()
         self.found: dict[str, str] = {}
         self._open: list[str | None] = []
+        self._text: dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        """Remember the key of an opening element, if any."""
-        self._open.append(dict(attrs).get("data-k"))
+        """Remember the key of an opening element, if any, and start its text."""
+        key = dict(attrs).get("data-k")
+        self._open.append(key)
+        if key:
+            self._text[key] = ""
 
     def handle_endtag(self, tag: str) -> None:
-        """Close the innermost element."""
-        self._open.pop()
+        """Close the innermost element; a key seen before must carry the text it had then."""
+        key = self._open.pop()
+        if key:
+            text = self._text.pop(key)
+            assert self.found.setdefault(key, text) == text, (key, self.found[key], text)
 
     def handle_data(self, data: str) -> None:
         """Record text inside a keyed element."""
         if self._open and self._open[-1]:
-            self.found[self._open[-1]] = self.found.get(self._open[-1], "") + data
+            self._text[self._open[-1]] += data
 
 
 def steps_value(root: Path, key: str) -> float:
@@ -339,3 +346,12 @@ def test_secrets_section_shows_where_rule_and_prefix_only(tmp_path: Path) -> Non
     assert "f.K0001.score" in parser.found
     for key, text in parser.found.items():
         assert float(text) == steps_value(run.root, key), key
+
+
+def test_number_check_reads_a_repeated_key_per_element() -> None:
+    """B-073: a key shown twice with the same number reads once; with different numbers the check fails."""
+    same = Numbers()
+    same.feed('<p><span data-k="len.s5.reviews">3</span> and <span data-k="len.s5.reviews">3</span></p>')
+    assert same.found == {"len.s5.reviews": "3"}
+    with pytest.raises(AssertionError):
+        Numbers().feed('<span data-k="len.s5.reviews">3</span><span data-k="len.s5.reviews">4</span>')

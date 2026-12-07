@@ -387,6 +387,41 @@ class Opinion(Model):
         return [r for r in (self.triage, self.challenge, self.rebuttal) if r is not None]
 
 
+class Inspection(Model):
+    """The AI opinion on one rule-flagged package: inspection, optional challenge and rebuttal (D75)."""
+
+    finding: str
+    purl: str
+    score: float
+    version: str
+    # The version read_diff compares against; None with base_note saying why.
+    base_version: str | None = None
+    base_note: str | None = None
+    inspection: AgentResult
+    challenge: AgentResult | None = None
+    rebuttal: AgentResult | None = None
+    outcome: Literal["no_opinion", "inspected", "agreed", "disputed"]
+    label: str
+
+    def calls(self) -> list[AgentResult]:
+        """Return the agent calls in order: inspection, challenge, rebuttal."""
+        return [r for r in (self.inspection, self.challenge, self.rebuttal) if r is not None]
+
+
+class Review(Model):
+    """The Upgrade Reviewer's opinion on one actionable plan; plan code never reads it (R8, D74)."""
+
+    plan: str
+    package: str
+    to_version: str
+    review: AgentResult
+    label: str
+
+    def calls(self) -> list[AgentResult]:
+        """Return the one agent call."""
+        return [self.review]
+
+
 class S5Result(Model):
     """steps/s5.json: agent opinions (advice only, R8), the pinned provider and model, call counts."""
 
@@ -395,6 +430,8 @@ class S5Result(Model):
     model: str | None
     worst_case: int
     opinions: list[Opinion] = []
+    inspections: list[Inspection] = []
+    reviews: list[Review] = []
     counts: dict[str, int] = {}
     notes: list[str] = []
 
@@ -603,6 +640,8 @@ class Report(Model):
     signals: list[SignalFinding] = []
     # AI opinions from s5, shown beside the facts, never used by a score (R8, R14).
     opinions: list[Opinion] = []
+    inspections: list[Inspection] = []
+    reviews: list[Review] = []
     evidence: dict[str, EvidenceRef]
     audit_checked: bool
     # First broken line of audit.jsonl; None when intact or not checked.

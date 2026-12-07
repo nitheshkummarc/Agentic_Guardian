@@ -75,7 +75,7 @@ def test_calls_never_exceed_the_worst_case(tmp_path: Path) -> None:
     model = by_agent(
         {"triage": {"affected": "no"}, "challenger": {"verdict": "disagree"}, "rebuttal": {"affected": "no"}}
     )
-    agents = {"triage_top_n": 4, "challenge_max": 3}
+    agents = {"triage_top_n": 4, "challenge_max": 3, "inspect_max": 0, "review_max": 0}
     orchestrator.investigate(env_for(run, model, **agents), s2, s3, s4)
     assert len(model.requests) == orchestrator.worst_case({**CFG["agents"], **agents}) == 4 + 3 + 3
 

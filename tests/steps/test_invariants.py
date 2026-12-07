@@ -63,8 +63,8 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
                 transport=FakeFeeds().transport(),
                 intel_root=base / "intel",
             )
-            s5_investigate.investigate(run, config.load(), reg, Scripted(cite_first))
             s5_plans.plans(run, config.load(), reg)
+            s5_investigate.investigate(run, config.load(), reg, Scripted(cite_first))
         s8_report.report(run)
         out[name] = run.root
     return out

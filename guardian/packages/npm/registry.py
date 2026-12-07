@@ -1,7 +1,9 @@
 """archive_ref: tarball URL and published hashes for name@version from the configured npm registry."""
 
 import re
+from collections.abc import Callable
 from datetime import datetime
+from typing import Any
 from urllib.parse import quote
 
 from guardian.core import fetch
@@ -28,6 +30,15 @@ def archive_ref(ctx: Ctx, name: str, version: str) -> ArchiveRef:
     if SHASUM.fullmatch(shasum):
         hashes.setdefault("sha1", shasum)
     return ArchiveRef(name=name, version=version, url=str(dist.get("tarball") or ""), hashes=hashes)
+
+
+def previous_release(ctx: Ctx, name: str, version: str, key: Callable[[str], Any]) -> str | None:
+    """Return the highest published version below version in key order (D75); None when there is none."""
+    url = f"{base_url(ctx)}{quote(name, safe='@')}"
+    doc = fetch.registry_json(url, cache=ctx.fetch_root, http_cfg=ctx.config["http"], transport=ctx.transport)
+    versions = doc.get("versions") if isinstance(doc, dict) else None
+    below = [v for v in (versions or {}) if isinstance(v, str) and key(v) < key(version)]
+    return max(below, key=key, default=None)
 
 
 def created(ctx: Ctx, name: str) -> datetime | None:

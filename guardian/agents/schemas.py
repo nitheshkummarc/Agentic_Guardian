@@ -42,6 +42,26 @@ class Challenge(Output):
     missing_checks: Annotated[list[Short], Field(max_length=5)] = []
 
 
+class Inspect(Output):
+    """Package Inspector: what the flagged package does, indicators with quotes, benign reasons, unknowns."""
+
+    verdict: Literal["suspicious", "benign", "unclear"]
+    behaviour: Annotated[str, StringConstraints(max_length=400)] = ""
+    # Indicators: each a claim citing the file read and quoting the line.
+    claims: Annotated[list[Claim], Field(max_length=8)] = []
+    benign: Annotated[list[Short], Field(max_length=5)] = []
+    unknowns: Annotated[list[Short], Field(max_length=5)] = []
+
+
+class Upgrade(Output):
+    """Upgrade Reviewer: how likely the plan breaks this app, the usages affected, checks to run."""
+
+    breaking_risk: Literal["low", "medium", "high", "unclear"]
+    usages: Annotated[list[Short], Field(max_length=8)] = []
+    claims: Annotated[list[Claim], Field(max_length=8)] = []
+    checks: Annotated[list[Short], Field(max_length=5)] = []
+
+
 def parse(schema: type[Output], text: str | None) -> tuple[Output | None, str | None]:
     """Return (validated output, None) or (None, short reason); a ```json fence is allowed."""
     if not text or not text.strip():

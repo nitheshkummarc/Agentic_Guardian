@@ -70,13 +70,17 @@ def cmd_run(args: argparse.Namespace) -> int:
     pri = s4_prioritise.prioritise(run, cfg, registry=reg)
     bands = ", ".join(f"{pri.counts.get(f'band_{b}', 0)} {b}" for b in (*s4_prioritise.BANDS, "info"))
     print(f"  s4 {pri.status}: {len(pri.priorities)} scored ({bands}), {pri.counts.get('kev', 0)} in KEV")
-    model, why_not = s5_investigate.default_model(cfg)
-    inv5 = s5_investigate.investigate(run, cfg, reg, model, why_not, s5_investigate.role_models(cfg))
-    print(f"  s5 {inv5.status}: {len(inv5.opinions)} AI opinions, {inv5.counts.get('calls', 0)} agent calls")
+    # Plans before the agents: the Upgrade Reviewer reads them; plans never read agent output (R8, D74).
     pl = s5_plans.plans(run, cfg, reg)
     print(
         f"  plans {pl.status}: {pl.counts.get('actionable', 0)} actionable,"
         f" {pl.counts.get('manual', 0)} manual ({pl.counts['secret']} secrets), {pl.counts['major']} major"
+    )
+    model, why_not = s5_investigate.default_model(cfg)
+    inv5 = s5_investigate.investigate(run, cfg, reg, model, why_not, s5_investigate.role_models(cfg))
+    print(
+        f"  s5 {inv5.status}: {len(inv5.opinions)} AI opinions, {len(inv5.inspections)} inspections,"
+        f" {len(inv5.reviews)} plan reviews, {inv5.counts.get('calls', 0)} agent calls"
     )
     why = "waiting for Gate A2: no set approved yet" + (
         "; Docker not installed" if sandbox.find_docker() is None else ""

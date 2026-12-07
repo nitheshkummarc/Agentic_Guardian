@@ -13,7 +13,7 @@ How the build is run: one phase per working session. Each phase starts from the 
 | 3 | npm plugin | done (2026-12-06) | `docs/verification/phase-3.md`, result 14 |
 | 4 | agent harness, Triage Analyst, Challenger | done (2026-12-06); hold-out eval run once (quota-limited); re-run on the D69 models | `docs/verification/phase-4.md`, results 15, 16 |
 | 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | done (2026-12-07); live s6 not_run until Docker | `docs/verification/phase-5.md`, results 17, 18, 19 |
-| 6 | Python plugin, Package Inspector, Upgrade Reviewer | planned | |
+| 6 | Python plugin, Package Inspector, Upgrade Reviewer | in progress: python plugin committed; more agents built; hold-out evals of the full roster pending (quota-limited) | `docs/verification/phase-6.md`, results 20, 21 |
 | 7 | run API, product frontend (`frontend/`), Gate B, s7 | planned (owner asked 2026-12-07) | |
 
 Results folders continue in build order: 09 onwards (`results/<NN>-<module>/`).
@@ -218,7 +218,7 @@ Items a later phase or the owner must close. Every `shortcut:` comment in code i
 | `shortcut:` intel day folders in `.cache/intel/` are never pruned (about 2 MB a day) | `guardian/core/intel.py` `kev()` | when runs are scheduled |
 | Reachability R2 and R3 (advisory function used, called in a handler) | D61; `[score.kinds.vuln.reachability]` r2, r3 unused | an advisory source naming affected functions |
 | npm change rules (suspicious update, install script added) need a base ref | `packages/npm/signals.py`; Task 2 "Change rules" | decided 2026-12-06 (v3.10): built with PR mode (phase 7), the only runs that pass `--base-ref` |
-| `read_package_file` npm agent tool (reads a fetched archive) | DESIGN.md section 5 `agent_tools.py` | Package Inspector, phase 6 |
+| Package Inspector and Upgrade Reviewer on real registry archives (layout, changelog names) | `results/21-more-agents/` (agents off; evals use synthetic archives) | one live goof run with agents after the hold-out evals |
 | Live agent calls and per-provider JSON behaviour | `docs/SAFETY.md` (structured JSON row); harness asks for plain JSON and validates it | owner adds API keys |
 | `toml_set` edit kind (DESIGN.md section 5) | `core/edits.py`; no v1 plan edits TOML (pyproject is manual) | the first plan that edits TOML |
 | Registry metadata calls are sequential (about 950 on goof's first run; cached after) | `core/fetch.py` `registry_json()` | when first-run time matters |

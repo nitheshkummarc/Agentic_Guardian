@@ -1,11 +1,21 @@
-# Supply Guardian: design v3.15
+# Supply Guardian: design v3.16
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 to 5 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset; phase 5 live s6 not_run until Docker is installed); phase 6 (Python plugin, more agents) next; progress per phase in `docs/verification/`.
+- **Status:** phases 0 to 5 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset; phase 5 live s6 not_run until Docker is installed); phase 6 in progress (Python plugin and more agents built; hold-out evals of the full roster pending); progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
+
+## What changed from v3.15
+
+| Change | Section |
+|---|---|
+| Package Inspector and Upgrade Reviewer built (`agents/packages.py`): code fetches each archive into `raw/fetched/<name>@<version>.tgz` (registry hashes checked), agents read only those copies; a package's README, changelog or description is self-description, never evidence for `benign` or `low` (R7) | 5, 7, 8 |
+| The Inspector diffs against a base version: the `--base-ref` lockfile's version when it differs, else the release published before (registry metadata, `version_key` order), else "no base version" (new hook `base_version`, D75) | 6, 7, 13 D75 |
+| `[agents] review_max = 5` caps Upgrade Reviewer calls: major upgrades first, then the highest finding score; the unreviewed count is a note. Worst case = `triage_top_n` + `inspect_max` + 2 x min(`challenge_max`, `triage_top_n` + `inspect_max`) + `review_max` (D73) | 7, 10, 13 D73 |
+| The plans step runs before the agent stage; reviews are stored in `steps/s5.json` keyed by plan id and shown in the report the A1 reviewer reads, beside each plan id; plan and approval code never read them (R8, D74) | 4, 7, 8, 13 D74 |
+| Capped archive reads (`members`, `read_member`) live in `core/safety.py`; `core/fetch.py` downloads and hashes only | 5, 9 |
 
 ## What changed from v3.14
 
@@ -384,7 +394,8 @@ repo URL/zip/folder (+ optional base ref)
   -> s2 inventory   Syft SBOM + graph; plugin refines
   -> s3 risks       OSV + Grype on the dated DB snapshot, merged; rules/; Gitleaks; plugin signals and leaks
   -> s4 prioritise  score per kind (vuln, secret, signal), KEV/EPSS, reachability
-  -> s5 investigate agents on selected findings; one plan per package; secrets get a manual plan
+  -> s5 investigate plans first (one per package; secrets get a manual plan), then agents on selected
+                    findings, flagged packages and plans (reviews never change a plan, D74)
   -> GATE A1        human decides each plan by plan_hash (manual plans acknowledged only)
   -> GATE A2        human approves the set by set_hash (one lockfile for the set, built in the sandbox)
   -> s6 sandbox     apply the approved patch as is, npm ci, build, test, rescan, verdict
@@ -458,7 +469,7 @@ supply-guardian/
 │   │   ├── scanners.py         # Syft, OSV-Scanner, Grype, Gitleaks wrappers with our configs; raw output kept; Gitleaks field allow-list
 │   │   ├── evidence.py         # evidence store (E-ids); storage only
 │   │   ├── audit.py            # hash-chained audit.jsonl: append and verify
-│   │   ├── safety.py           # git URL allow-list, safe unzip, size caps, consent
+│   │   ├── safety.py           # git URL allow-list, safe unzip, capped fetched-archive reads, consent
 │   │   ├── gitops.py           # snapshot clone (full history optional), scan clones (no-checkout, sparse), diff, apply, branch
 │   │   ├── sandbox.py          # hardened docker run (section 9)
 │   │   └── llm.py              # model client: timeouts, key rotation, tool loop, JSON schema
@@ -466,6 +477,7 @@ supply-guardian/
 │   ├── rules/                  # docker.py, ci.py, files.py, rules.toml, secret_severity.toml
 │   ├── agents/
 │   │   ├── orchestrator.py     # plain code: eligibility, order, rebuttal round (not an LLM)
+│   │   ├── packages.py         # Inspector and Reviewer tasks: archives and changelogs fetched by code
 │   │   ├── harness.py          # the single entry point run_agent(spec, task, env); enforces every agent rule
 │   │   ├── guards.py           # tool allow-list, path jail, egress scan, call counters, budgets
 │   │   ├── specs.py            # AgentSpec per agent: eligibility, allowed tools, schema, prompt, limits
@@ -485,7 +497,7 @@ supply-guardian/
 │   │   │   ├── leaks.py        # .npmrc auth tokens
 │   │   │   ├── registry.py     # archive_ref: tarball URL and published hashes from the npm registry
 │   │   │   ├── reachability.py # require/import call sites in the app's own code
-│   │   │   ├── agent_tools.py  # find_imports, find_call_sites, read_package_file
+│   │   │   ├── agent_tools.py  # find_imports, find_call_sites, list_package_files, read_package_file, read_diff
 │   │   │   ├── remedy.py       # plan_fix (package.json, overrides)
 │   │   │   ├── sandbox.py      # image digest, relock with .npmrc moved aside, npm ci, build and test commands
 │   │   │   ├── rules.toml      # rule base values, thresholds, regex lists
@@ -517,6 +529,7 @@ supply-guardian/
 | `build_file_signals(ctx, path, text) -> list[Signal]` | s3 | none | install-command checks in Dockerfiles and CI |
 | `leaks(ctx, paths) -> list[Secret]` | s3 | none | ecosystem config with credentials (`kind = secret`) |
 | `archive_ref(ctx, name, version) -> ArchiveRef \| None` | s3, s5 | `None` (fetch not available) | registry archive URL and published hashes for name@version |
+| `base_version(ctx, name, version) -> (version \| None, note)` | s5 | `None`, "no base version: this package type cannot name one" | the version the Package Inspector diffs against: base ref lockfile, else the release before (D75) |
 | `reachability(ctx, components) -> dict[purl, Reach]` | s4 | `{}` (every finding unknown) | import and call-site search |
 | `agent_tools(ctx) -> list[AgentTool]` | s5 | none | ecosystem-aware read-only tools (npm: `find_imports`, `find_call_sites`) |
 | `plan_fix` | s5 | manual plan | edits, overrides |
@@ -557,8 +570,8 @@ With no plugin, agents get the generic tools and an empty knowledge pack.
 |---|---|---|---|---|
 | Triage Analyst | top `triage_top_n` `vuln` findings by score | finding, advisory text, dependency paths, evidence IDs, reachability factor | `read_file`, `search_repo`, `get_path`, `get_evidence` + plugin tools | affected (yes/no/unclear), conditions, impact in this repo, cited evidence IDs |
 | Challenger | triaged or inspected findings selected by the rule below | the output being challenged, plus the same inputs | same tools | agree / disagree / unclear, counter-evidence IDs, checks still missing |
-| Package Inspector | packages a rule flagged, up to `inspect_max` by score | base snapshot vs target version fetched by `fetch.py`, install scripts, rule hit | `list_package_files`, `read_package_file`, `read_diff` | behaviour summary, indicators with file, line and quote, benign explanations, unknowns |
-| Upgrade Reviewer | each actionable plan | plan, patch, set lockfile diff when available, changelog from the fetched target archive (or unknown), app usages | `read_file`, `search_repo`, `find_call_sites` | breaking_risk (low/medium/high/unclear), app usages affected, extra checks to run |
+| Package Inspector | packages a rule flagged, up to `inspect_max` by score | the flagged version and its base version (D75), both fetched by code into `raw/fetched/`, rule hits | `get_evidence` + plugin tools (npm: `list_package_files`, `read_package_file`, `read_diff`) | behaviour summary, indicators with file, line and quote, benign explanations, unknowns |
+| Upgrade Reviewer | up to `review_max` actionable plans, majors first, then by finding score (D73) | plan, edits, changelog from the fetched target archive (or why there is none) | `read_file`, `search_repo`, `get_evidence` + plugin tools (npm: `find_call_sites`) | breaking_risk (low/medium/high/unclear), app usages affected, extra checks to run |
 
 - **Not agents, on purpose:**
   - orchestration, scoring, version choice and verdicts;
@@ -576,7 +589,7 @@ With no plugin, agents get the generic tools and an empty knowledge pack.
 |---|---|
 | dependency vulnerability | Triage Analyst (top `triage_top_n`) |
 | rule-flagged package | Package Inspector (up to `inspect_max`) |
-| created plan | Upgrade Reviewer |
+| actionable plan | Upgrade Reviewer (up to `review_max`) |
 | Dockerfile, CI or secret finding | none |
 
 **Challenger rule:** a triaged or inspected finding is challenged if any of these hold, up to `challenge_max` per run:
@@ -594,7 +607,9 @@ With no plugin, agents get the generic tools and an empty knowledge pack.
 | Package Inspector | 5 |
 | Challenger | 5 |
 | rebuttals | 5 |
-| Upgrade Reviewer | one per plan |
+| Upgrade Reviewer | 5 (`review_max`) |
+
+Challenges are shared between triage and inspections, so the worst case is `triage_top_n` + `inspect_max` + 2 x min(`challenge_max`, `triage_top_n` + `inspect_max`) + `review_max` = 25 calls with defaults (`orchestrator.worst_case`, D73).
 
 - Each call is limited by `max_turns` (model requests within one agent call) and `max_tool_calls` (tool invocations across all its turns).
 - Each request has `call_timeout_s`, and `budget_s` caps the whole agent stage. Unfinished agents end with status `budget`.
@@ -896,6 +911,7 @@ max_target_megabytes = 10
 [agents]
 triage_top_n = 5
 inspect_max = 5
+review_max = 5               # Upgrade Reviewer calls per run: majors first, then by finding score (D73)
 challenge_min_score = 65
 challenge_max = 5
 budget_s = 180
@@ -982,11 +998,12 @@ Fixtures: `npm-app`, `python-app`, `python-pyproject-app`, `go-app`, `mixed-app`
 
 **Agent tests:**
 - `agents/test_harness`: R2 to R7 and R10 to R13 with a scripted fake model (planted keys masked and never stored, refused tools, path jail, random boundary, schema repair, claim checks, budgets, local failure, replay, audit events).
-- `agents/test_orchestrator`: R1 (secret and signal findings get zero calls), R9 (a dispute is shown after one rebuttal) and the budget test (calls never exceed `triage_top_n` plus two per challenge).
+- `agents/test_orchestrator`: R1 (secret and signal findings get zero triage calls), R9 (a dispute is shown after one rebuttal) and the budget test (triage calls never exceed `triage_top_n` plus two per challenge; the full roster's worst case is in `agents/test_inspect_review`).
 - `agents/test_report_ai`: R14 (each opinion labelled "AI opinion" with cited evidence, dropped claims and the masked count).
 - `contract/test_scores_unchanged_by_agents`: R8 (s4 byte-identical with agents on, off and failing; only s5, the report and the CLI read agent output).
 - `core/test_llm`: each provider's request body and answer, keys from the environment or `.env`, errors that never echo the key or body.
-- `agents/eval/test_eval`: at least 10 tuning cases per agent plus a hold-out set; advisory facts equal the hand-checked pages; every case runs through the harness; the leak check fires when masking is off; prompts carry the required parts; counts, never percentages; no key gives `not_run`.
+- `agents/eval/test_eval`: at least 10 tuning cases per agent plus a hold-out set; advisory facts equal the hand-checked pages; every case runs through the harness; the leak check fires when masking is off; prompts carry the required parts; counts, never percentages; no key gives `not_run`. Package Inspector and Upgrade Reviewer cases run offline against a mock registry serving synthetic archives (base version and changelog through the real task code); `--agent` runs one agent's cases.
+- `agents/test_inspect_review`: R1 for the new agents (no CI or container signals, manual plans never reviewed), `review_max` order and cap (D73), base version fetched (D75), README-only `benign` becomes `unclear` (R7), archive tools read only fetched copies, the worst case equals the full roster's calls, reviews in `steps/s5.json` and the report (D74, R14).
 
 ## 12. Build order and definition of done
 
@@ -1083,6 +1100,9 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D70 | Fallback model | Gemini free tier answers a request the agent's own model failed, always on once a key and model id are set; owner accepts training and human review of prompts; calls it answered are listed and flagged | No fallback; paid Gemini; fallback only for public repos | Runs finish on free quotas | Analysed code may be used by Google for training | The owner moves to a paid tier |
 | D71 | Approval API stack | FastAPI 0.165.2 and uvicorn 0.55.0, pinned; served by `guardian ui` on 127.0.0.1 only, Host header allow-list, JSON bodies only; approvals in `approvals.json` written only by `api/routes_approval.py` | Flask; stdlib `http.server`; CLI approvals | Pydantic request models refuse unknown fields; a test client for every gate; the API phase 7 extends | Two runtime dependencies (FastAPI also pulls `opentelemetry-api`, the API package only: no exporter, nothing sent); no login, so the server binds loopback only | The UI needs remote or multi-user access |
 | D72 | Scanning components only a plugin found | s3 runs Grype on a purl list of components no Syft artifact covers, same database snapshot, raw output kept, tool label `grype-purls` (owner, 2026-12-07) | Leave them unscanned as a recorded gap; one Grype run on a purl list of every component | Pins Syft cannot read (PEP 621, Pipfile) get findings and plans; Syft's file locations stay on everything Syft found; the distinct label keeps s6 honest | OSV-Scanner reads none of these files, so their findings come from one scanner; s6 cannot confirm their fixes | Syft or OSV-Scanner read these formats |
+| D73 | Upgrade Reviewer budget | `[agents] review_max = 5`; actionable plans ranked majors first, then highest finding score; the unreviewed count is a note (owner, 2026-12-07) | One review per plan, uncapped; reviews only for majors | Bounded worst case; majors break apps most often | Minor and patch upgrades past the cap get no AI opinion | Quotas allow more calls |
+| D74 | Where reviews live | The plans step runs before the agent stage; reviews are stored in `steps/s5.json` keyed by plan id and shown in the report the A1 reviewer reads; plan and approval code never read them (owner, 2026-12-07; the approval API stays outside R8's readers) | Reviews in `plans.json`; a separate review step after A1 | Plans stay code-only and hash-stable (R8); the reviewer sees the exact plan a human approves | s5 depends on the plans step having run | A plan ever needs to change after review |
+| D75 | Inspector base version | The `--base-ref` lockfile's version when given and different, else the highest published version below (registry metadata, `version_key` order), else "no base version" (owner, 2026-12-07) | Always the previous release; no diff | The base ref is what the team ran before; the previous release shows what one update added | A yanked or skipped release can make the diff larger than the change the team took | Registries expose publish times reliably for every ecosystem |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

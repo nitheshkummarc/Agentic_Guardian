@@ -94,6 +94,11 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-068 | fixed | 6 | python plugin | routing test never checked a file under `.venv/` alone |
 | B-069 | fixed | 6 | python plugin | OSV database move into the snapshot crashed the run on a brief Windows lock |
 | B-070 | fixed | 6 | python plugin | `vendored` test passed when the file name itself was checked against vendor_dirs |
+| B-071 | fixed | 6 | more agents | Archive reading placed in `core/fetch.py`, which must never unpack anything |
+| B-072 | fixed | 6 | more agents | `read_diff` on an unreadable archive raised a tarfile error instead of a refusal |
+| B-073 | fixed | 6 | more agents | s8 number check joined the text of a key shown twice ("3" + "3" read as 33) |
+| B-074 | fixed | 6 | more agents | BUGS.md held a raw carriage return inside a path, so git stored it as binary-like text with CRLF |
+| B-075 | fixed | 6 | more agents | Five new-agent tests passed with the code they cover broken |
 
 ## Entries
 
@@ -878,7 +883,7 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Status: fixed (2026-12-07)
 - Found: 2026-12-07, phase 5, end-of-phase ponytail-audit
 - Found by: ponytail-audit (reading `s6_sandbox.validate` against the write-once `raw/` rule), then reproduced by `test_rerunning_s6_on_a_set_never_reuses_an_attempt`
-- Symptom: `FileExistsError: ... rawescan\A0001-1\syft.json` on the second `guardian step s6` for one set, when the first run's install did not run (Docker exit 125: image not pulled).
+- Symptom: `FileExistsError: ... raw\rescan\A0001-1\syft.json` on the second `guardian step s6` for one set, when the first run's install did not run (Docker exit 125: image not pulled).
 - Root cause: `steps/s6_sandbox.py` `validate` numbered attempts by counting `raw/sandbox/<set>-*-install.log`; an install that did not run writes no log, so the next run reused `<set>-1` and the rescan hit its own write-once files (`core/scanners.py` `syft` and `Run.write_raw` refuse existing output).
 - Fix: `_attempt` returns the first `<set>-<n>` that no work copy, rescan folder or sandbox log uses.
 - Why this fix: `raw/` is write-once by design, so the attempt number must come from what exists there, not from one kind of log; the work copy check alone fails once `work/` is cleaned.
@@ -956,3 +961,63 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: `vendored` is a hook on its own (the Python `leaks` filter uses it), so it is tested on its own.
 - Regression test: the same test; the mutation now fails it.
 - Prevention: a helper used by more than one hook is tested directly, not only through one caller.
+
+## B-071: archive reading placed in core/fetch.py, which must never unpack anything
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module more agents
+- Found by: `tests/core/test_fetch.py::test_fetch_never_executes_or_unpacks_anything`
+- Symptom: the guard test failed with `tarfile` among `core/fetch.py`'s imports after `members` and `read_member` were added there.
+- Root cause: wrong placement in `core/fetch.py`: DESIGN.md section 5 gives capped archive reads to `core/safety.py` (safe unzip, size caps) and keeps fetch to download and hash.
+- Fix: `_files`, `members`, `read_member`, `MAX_MEMBERS` and `MAX_FILE_BYTES` moved to `core/safety.py`, raising `SafetyError`; `agents/packages.py` and `packages/npm/agent_tools.py` call them there.
+- Why this fix: the guard keeps the one module that talks to registries free of anything that opens their bytes; the caps already live in `safety.py`.
+- Regression test: the guard test (fails with the old placement); `tests/core/test_safety.py::test_archive_reads_are_capped`, `::test_archive_members_drop_the_top_folder_and_escaping_names`, `::test_an_unreadable_archive_is_a_safety_error`.
+- Prevention: CODEMAP checked for the owning module before adding a function.
+
+## B-072: read_diff on an unreadable archive raised a tarfile error instead of a refusal
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module more agents
+- Found by: ponytail-review of the B-071 move
+- Symptom: `read_diff` called `members()` with no error handling; a corrupt fetched copy would end the agent call with an uncaught `tarfile.ReadError` instead of a tool refusal the model sees.
+- Root cause: `packages/npm/agent_tools.py` `read_diff` checked membership with the bare archive call, while `_text` and `list_package_files` converted errors.
+- Fix: `_members` helper turns `SafetyError` into `ToolRefused`; `list_package_files` and `read_diff` both use it.
+- Why this fix: every archive call from an agent tool goes through one converter, so no tool can leak a parser error.
+- Regression test: `tests/agents/test_inspect_review.py::test_archive_tools_read_only_fetched_copies` (unreadable copy refused).
+- Prevention: agent tools catch the module error type of every core call they make.
+
+## B-073: s8 number check joined the text of a key shown twice
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module more agents
+- Found by: stage invariant (`tests/steps/test_invariants.py::test_s8_invariants`, 4 fixtures)
+- Symptom: `AssertionError: len.s5.reviews`, `33.0 == 3.0`.
+- Root cause: `report.html` shows `len.s5.reviews` in the plan-review section and in the AI summary line; `tests/steps/test_s8_report.py` `Numbers.handle_data` appended text per key across elements, so two correct "3"s read as "33". The report was right; the checker was wrong.
+- Fix: `Numbers` collects each keyed element on its own and asserts a repeated key shows the same text as before.
+- Why this fix: a number may appear in more than one place; each place must still equal `steps/*.json`, which the per-element check now proves.
+- Regression test: `test_s8_invariants` on all fixtures; `tests/agents/test_inspect_review.py::test_report_shows_reviews_and_inspections_as_ai_opinions`.
+- Prevention: the parser now fails on a repeated key with different text, so a stale duplicate cannot pass.
+
+## B-074: BUGS.md held a raw carriage return inside a path
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module more agents
+- Found by: manual check (`git diff --stat` showed the whole of `docs/BUGS.md` changed after a one-entry edit)
+- Symptom: B-064's symptom read `raw<CR>escan\A0001-1\syft.json`; `git ls-files --eol` listed the file as `-text`, so autocrlf kept CRLF in the index; a Python text-mode rewrite turned the CR into a line break.
+- Root cause: the B-064 entry was written from a Python string where `\r` in `raw\rescan` was an escape, not a backslash.
+- Fix: the byte replaced by a backslash; the file is plain text again and git stores it with LF like the other docs (one whole-file line-ending change in this commit).
+- Why this fix: the text is a Windows path; a control character in a doc breaks diffs and greps.
+- Regression test: none (documentation); `git ls-files --eol docs/` shows no `-text` doc.
+- Prevention: doc edits go through the Edit tool or byte-level writes; `git ls-files --eol` checked before each commit.
+
+## B-075: five new-agent tests passed with the code they cover broken
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module more agents
+- Found by: break-to-prove (`.cache/mutations-agents.json`, 31 of 36 caught on the first pass)
+- Symptom: these mutations left their tests passing: `select_packages` without `s.target == "package"`; `Inspection.base_note` always None; `Npm.archive_ref` without the private-scope refusal; `_agent_block` without the `breaking_risk` line; `_actionable` without `p.kind == "actionable"`.
+- Root cause: `tests/agents/test_inspect_review.py` gave its CI and container signals no purl (the purl check alone excluded them), checked `base_note` nowhere, asserted only the review heading, and capped plan selection at 3 so the manual plan never reached the list; `tests/packages/npm/test_npm.py` tested the private scope through `base_version` only.
+- Fix: CI and container signals carry a purl; `test_inspection_without_a_base_says_why`; the report test asserts `breaking risk: <strong>unclear</strong>`; the manual plan has a target version and selection runs uncapped too; the private-scope test also calls `archive_ref`.
+- Why this fix: each test now holds the one input that only the guarded condition excludes.
+- Regression test: the same tests; `.cache/mutations-agents-retry.json` and `-retry2.json`: 5 of 5 caught.
+- Prevention: a filter test includes an input every other condition lets through.

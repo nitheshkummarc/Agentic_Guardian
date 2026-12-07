@@ -116,6 +116,10 @@ class PackageType:
         """Registry archive URL and published hashes for name@version; generic: None (fetch not available)."""
         return None
 
+    def base_version(self, ctx: "Ctx", name: str, version: str) -> tuple[str | None, str]:
+        """Version to diff a flagged package against and where it came from (D75); generic: none."""
+        return None, "no base version: this package type cannot name one"
+
     def reachability(self, ctx: "Ctx", components: list[Component]) -> dict[str, Reachability]:
         """Source-search level per purl; generic: empty, so every finding keeps the prior."""
         return {}
