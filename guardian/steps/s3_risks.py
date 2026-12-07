@@ -40,9 +40,14 @@ from guardian.core.models import (
     Vuln,
 )
 from guardian.rules import ci, docker, files
+from guardian.steps.s2_inventory import SYFT
 
 GRYPE, OSV = "grype", "osv-scanner"
-RAW = {GRYPE: "grype.json", OSV: "osv.json"}
+# Grype on the purls of components no Syft artifact covers (D72); its own label keeps s6 from counting a fix.
+GRYPE_PURLS = "grype-purls"
+GRYPES = (GRYPE, GRYPE_PURLS)
+RAW = {GRYPE: "grype.json", GRYPE_PURLS: "grype-purls.json", OSV: "osv.json"}
+PURLS = "plugin-purls.txt"
 SEVERITY: dict[str, Severity] = {
     "critical": "critical",
     "high": "high",
@@ -127,8 +132,8 @@ def _versions(items: Iterable[str]) -> list[str]:
     return sorted(set(items), key=identity.generic_version_key)
 
 
-def grype_records(doc: dict[str, Any]) -> tuple[list[Record], int]:
-    """Turn Grype JSON matches into records; also return how many matches had no purl."""
+def grype_records(doc: dict[str, Any], tool: str = GRYPE) -> tuple[list[Record], int]:
+    """Turn Grype JSON matches into records labelled tool; also return how many matches had no purl."""
     out, no_purl = [], 0
     for m in doc.get("matches", []):
         art, vul = m["artifact"], m["vulnerability"]
@@ -138,7 +143,7 @@ def grype_records(doc: dict[str, Any]) -> tuple[list[Record], int]:
         related = m.get("relatedVulnerabilities", [])
         scores = [
             Score(
-                tool=GRYPE,
+                tool=tool,
                 source=v.get("namespace", "") + (f"/{c['source']}" if c.get("source") else ""),
                 version=c.get("version"),
                 vector=c.get("vector"),
@@ -153,16 +158,17 @@ def grype_records(doc: dict[str, Any]) -> tuple[list[Record], int]:
         )
         out.append(
             Record(
-                tool=GRYPE,
+                tool=tool,
                 purl=art["purl"],
                 ids={vul["id"], *(r["id"] for r in related)},
                 severity=_severity(vul.get("severity")),
                 scores=scores,
                 fixed_in=_versions((vul.get("fix") or {}).get("versions") or []),
                 summary=_short(desc),
-                location=next((loc["path"].lstrip("/") for loc in art.get("locations", [])), None),
+                # Purl input gives "locations": null.
+                location=next((loc["path"].lstrip("/") for loc in art.get("locations") or []), None),
                 excerpt={
-                    "tool": GRYPE,
+                    "tool": tool,
                     "id": vul["id"],
                     "purl": art["purl"],
                     "constraint": detail.get("found", {}).get("versionConstraint"),
@@ -277,7 +283,7 @@ def _vuln(purl: str, comp: Component | None, cluster: list[Record]) -> Vuln:
     unique = {s.model_dump_json(): s for r in cluster for s in r.scores}
     scores = [unique[k] for k in sorted(unique)]
     # Grype gives the fix for the matched range; OSV lists every range's fix.
-    grype_fix = [f for r in cluster if r.tool == GRYPE for f in r.fixed_in]
+    grype_fix = [f for r in cluster if r.tool in GRYPES for f in r.fixed_in]
     return Vuln(
         id="",
         purl=purl,
@@ -325,6 +331,7 @@ def counts(vulns: list[Vuln]) -> dict[str, int]:
         "both": sum(v.found_by == [GRYPE, OSV] for v in vulns),
         "only_grype": sum(v.found_by == [GRYPE] for v in vulns),
         "only_osv": sum(v.found_by == [OSV] for v in vulns),
+        "grype_purls": sum(GRYPE_PURLS in v.found_by for v in vulns),
         "version_assumed": sum(v.version_source == "scanner" for v in vulns),
     }
     for sev in (*RANK, None):
@@ -336,7 +343,7 @@ def _keep(
     run: workspace.Run, store: evidence.Store, tool: str, res: proc.ProcResult, ok: tuple[int, ...]
 ) -> tuple[ScanRun, dict[str, Any] | None]:
     """Write the tool's stdout once to raw/ with an evidence record; return its ScanRun and parsed JSON."""
-    version = binaries.load_lock()[tool].version
+    version = binaries.load_lock()[GRYPE if tool in GRYPES else tool].version
     scan = ScanRun(tool=tool, version=version, exit_code=res.exit_code, status="failed")
     if res.stdout:
         path = run.write_raw(RAW[tool], res.stdout)
@@ -410,27 +417,40 @@ def _vulnerabilities(
     o_scan, o_doc = _keep(run, store, OSV, o_res, ok=(0, 1))
     if o_doc is None and o_res.exit_code == 128 and NO_SOURCE in o_res.stderr:
         o_scan.status, o_scan.note = "ok", "no package source OSV-Scanner reads"
+    scans, docs = [g_scan, o_scan], [(GRYPE, g_doc), (OSV, o_doc)]
+    extra = sorted({c.purl for c in s2.components if SYFT not in c.found_by and c.version})
+    if extra:
+        listed = run.write_raw(PURLS, "".join(f"{p}\n" for p in extra).encode("utf-8"))
+        p_scan, p_doc = _keep(run, store, GRYPE_PURLS, scanners.grype_purls(listed, snap), ok=(0,))
+        scans.append(p_scan)
+        docs.append((GRYPE_PURLS, p_doc))
     db = dbcache.versions(snap)
     db_path = run.write_raw("db_versions.json", db.model_dump_json(indent=2).encode())
     store.add(
         "db_snapshot", "raw/db_versions.json", {"snapshot": db.snapshot, "sha256": evidence.sha256(db_path)}
     )
     records: list[Record] = []
-    for tool, doc, parse in ((GRYPE, g_doc, grype_records), (OSV, o_doc, None)):
+    for tool, doc in docs:
         if doc is None:
             continue
-        recs, no_purl = parse(doc) if parse else osv_records(doc, src)
+        recs, no_purl = osv_records(doc, src) if tool == OSV else grype_records(doc, tool)
         for r in recs:
             r.evidence = store.add("vuln_match", f"raw/{RAW[tool]}", r.excerpt)
         records += recs
         if no_purl:
             notes.append(f"{tool}: {no_purl} packages without a purl not joined to the inventory")
     vulns = merge(records, s2.components)
-    scans = [g_scan, o_scan]
     ok = [s.status == "ok" for s in scans]
     status: StepStatus = "ok" if all(ok) else "inconclusive" if any(ok) else "failed"
     notes += [f"{s.tool} {s.status}: {s.note}" for s in scans if s.status != "ok"]
-    return S3Result(status=status, vulns=vulns, scans=scans, db=db, counts=counts(vulns), notes=notes)
+    return S3Result(
+        status=status,
+        vulns=vulns,
+        scans=scans,
+        db=db,
+        counts={**counts(vulns), "plugin_purls": len(extra)},
+        notes=notes,
+    )
 
 
 def leaks(

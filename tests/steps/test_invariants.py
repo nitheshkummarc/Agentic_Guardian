@@ -175,12 +175,14 @@ def test_s4_invariants(runs: dict[str, Path], name: str) -> None:
 
 @pytest.mark.parametrize("name", build.NAMES)
 def test_plans_invariants(runs: dict[str, Path], name: str) -> None:
-    """plans: each vulnerability and secret in one plan; hashes recompute; manual plans have a reason."""
+    """plans: each finding in one plan; hashes recompute; manual has a reason; edits on own manifests."""
     root = runs[name]
     if not (root / "steps" / "plans.json").is_file():
         pytest.skip("no cached database snapshot: s3 and plans did not run")
     res = PlansResult.model_validate_json((root / "steps" / "plans.json").read_text(encoding="utf-8"))
     s3 = S3Result.model_validate_json((root / "steps" / "s3.json").read_text(encoding="utf-8"))
+    s1 = S1Result.model_validate_json((root / "steps" / "s1.json").read_text(encoding="utf-8"))
+    routed = {(m.plugin, m.path) for m in s1.manifests}
     targets = [t for p in res.plans for t in p.targets]
     assert sorted(targets) == sorted([v.id for v in s3.vulns] + [s.id for s in s3.secrets])
     assert res.status == "ok" and not res.plugin_errors
@@ -188,7 +190,7 @@ def test_plans_invariants(runs: dict[str, Path], name: str) -> None:
         assert p.plan_hash == s5_plans.plan_hash(p)
         assert (p.kind == "manual") == (p.reason is not None) == (not p.edits), p.id
         if p.kind == "actionable":
-            assert p.to_version is not None and all(e.file.endswith("package.json") for e in p.edits)
+            assert p.to_version is not None and all((p.plugin, e.file) in routed for e in p.edits), p.id
 
 
 @pytest.mark.parametrize("name", build.NAMES)

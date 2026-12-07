@@ -92,6 +92,7 @@ source = "https://osv.dev/vulnerability/GHSA-xxjr-mmjv-4gpg (OSV API query for l
 [[components]]
 purl = "pkg:pypi/urllib3@1.24.1"
 direct = true
+line = 1
 source = "mixed-app/api/requirements.txt line 1"
 
 [[vulns]]

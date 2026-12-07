@@ -150,7 +150,8 @@ PackageType: the plugin interface and its generic behaviour (DESIGN.md section 6
 |---|---|---|
 | `PackageType` | Base for every ecosystem plugin; each hook here is the fallback a plugin may override. | done |
 | `PackageType.vendor_dirs` | Installed third-party package folders: skipped by agent searches; their text is the package's own (R7). | done |
-| `PackageType.kind_of(rel_path) -> FileKind \| None` | Return manifest or lockfile when the file name matches a declared pattern, else None. | done |
+| `PackageType.vendored(rel_path) -> bool` | Return whether rel_path lies inside one of vendor_dirs. | done |
+| `PackageType.kind_of(rel_path) -> FileKind \| None` | Return manifest or lockfile when the file name matches a declared pattern outside vendor_dirs. | done |
 | `PackageType.inventory(ctx, components) -> PluginInventory` | Refine Syft's components of this plugin's purl types; generic: unchanged, no edges or gaps. | done |
 | `PackageType.signals(ctx, components) -> PluginSignals` | Package signals (typosquat, install scripts, integrity); generic: none. | done |
 | `PackageType.build_file_signals(ctx, path, text, target) -> list[Signal]` | Install-command signals in one Dockerfile or CI workflow; generic: none. | done |
@@ -241,7 +242,9 @@ Run the pinned scanners with our configs from config/tools/ (design rule 9); Git
 | `_exe(tool) -> str` | Return the pinned binary path; raise when setup_tools has not installed it. | done |
 | `syft(src, json_out, cdx_out) -> proc.ProcResult` | Run Syft on src once, writing native JSON and CycloneDX (D53); both outputs must not exist yet. | done |
 | `OSV_LOCAL_ONLY` | `--no-resolve` (B-020) and `--no-call-analysis all` (B-021), on every OSV-Scanner run | done |
+| `_grype(source, snapshot) -> proc.ProcResult` | Run Grype on source (scheme:path) against the snapshot's database only; JSON on stdout. | done |
 | `grype(sbom, snapshot) -> proc.ProcResult` | Run Grype on a Syft JSON SBOM against the snapshot's database only; JSON on stdout. | done |
+| `grype_purls(purls, snapshot) -> proc.ProcResult` | Run Grype on a file of purls, one per line, against the snapshot's database only (D72). | done |
 | `grype_db_update(dest) -> proc.ProcResult` | Download the current Grype database into dest (a new snapshot's grype/ folder). | done |
 | `osv(src, db_dir, download) -> proc.ProcResult` | Run OSV-Scanner offline on src with db_dir as its database folder; JSON on stdout. | done |
 | `GITLEAKS_FIELDS` | DESIGN.md Task 2b allow-list (D40); every other field is dropped | done |
@@ -256,6 +259,7 @@ s2 inventory: Syft SBOM into components and edges, plugins refine through safe()
 
 | Name | Purpose | Status |
 |---|---|---|
+| `SYFT` | found_by label of components from the Syft SBOM; s3 reads it to find plugin-only components. | done |
 | `Parsed` | Components (one per purl), edges between them, and the counts behind them. | done |
 | `parse_syft(doc, evidence_id) -> Parsed` | Turn Syft native JSON into components merged by purl and dependent -> dependency edges. | done |
 | `cdx_counts(cdx) -> dict[str, int]` | Count CycloneDX components and the file components among them (filtered by type, never inventoried). | done |
@@ -298,7 +302,7 @@ s3 risks: Grype and OSV-Scanner on the dated snapshot, merged (D5); Gitleaks and
 | `choose_cvss(scores) -> Score \| None` | Pick one score (D57): publisher, then NVD primary, then others; CVSS 3.x, then 4.0, then 2.0. | done |
 | `_short(text) -> str \| None` | Return the first line of advisory text, at most 300 characters. | done |
 | `_versions(items) -> list[str]` | Return unique versions in generic version order. | done |
-| `grype_records(doc) -> tuple[list[Record], int]` | Turn Grype JSON matches into records; also return how many matches had no purl. | done |
+| `grype_records(doc, tool) -> tuple[list[Record], int]` | Turn Grype JSON matches into records labelled tool; also return how many matches had no purl. | done |
 | `_rel(path, src) -> str` | Return path relative to src; OSV-Scanner may print it without the drive (B-012). | done |
 | `osv_records(doc, src) -> tuple[list[Record], int]` | Turn OSV-Scanner JSON groups into records, one per group; also return packages without a purl. | done |
 | `_plain(purl) -> str` | Return purl without qualifiers, subpath kept. | done |
@@ -310,6 +314,7 @@ s3 risks: Grype and OSV-Scanner on the dated snapshot, merged (D5); Gitleaks and
 | `_keep(run, store, tool, res, ok) -> tuple[ScanRun, dict[str, Any] \| None]` | Write the tool's stdout once to raw/ with an evidence record; return its ScanRun and parsed JSON. | done |
 | `risks(run, cfg, today, registry, transport, fetch_root) -> S3Result` | Run s3: vulnerabilities, leaks in files and history, rule and plugin signals; write steps/s3.json. | done |
 | `_vulnerabilities(run, cfg, store, today) -> S3Result` | Scan with Grype and OSV-Scanner and merge; not_run without an inventory or a snapshot. | done |
+| `GRYPE_PURLS`, `PURLS` | Label and raw/plugin-purls.txt of the Grype run on components no Syft artifact covers (D72); s6 never counts its findings fixed from a Syft rescan. | done |
 | `leaks(run, cfg, store) -> tuple[StepStatus, list[Secret], list[ScanRun], list[str]]` | Scan the snapshot for secrets with Gitleaks and rules/files.py; keep no value (Task 2b). | done |
 | `_plan(src, work, history, cap, notes) -> list[tuple[Literal['git', 'dir'], Path, int \| None, str]]` | Return the Gitleaks runs: git mode on a scan clone; HEAD dir mode when history is off or capped. | done |
 | `_always(file, secret) -> bool` | Return True: a HEAD tree holds only HEAD content. | done |
@@ -643,7 +648,6 @@ npm plugin: lockfile inventory, signals, .npmrc leaks, archive refs, reachabilit
 | Name | Purpose | Status |
 |---|---|---|
 | `Npm` | npm and package-lock.json projects; yarn and pnpm lockfiles stay with Syft's generic inventory. | done |
-| `Npm.kind_of(rel_path) -> FileKind \| None` | Route package.json and lockfiles, except installed copies under node_modules. | done |
 | `Npm.locks(ctx) -> list[inventory.Lock]` | Parse the lockfiles s1 routed to this plugin; npm-shrinkwrap.json wins over package-lock.json. | done |
 | `Npm.inventory(ctx, components) -> PluginInventory` | Add direct, dev, lock lines, bundled origin, edges and gaps from each lockfile. | done |
 | `Npm.signals(ctx, components) -> PluginSignals` | Typosquat, install scripts, non-registry sources and registry integrity per lockfile entry. | done |
@@ -656,15 +660,15 @@ npm plugin: lockfile inventory, signals, .npmrc leaks, archive refs, reachabilit
 | `Npm.refresh_lock(ctx, changed) -> Relock` | npm install --package-lock-only in the sandbox, .npmrc moved aside, scripts off. | done |
 | `Npm.test_plan(ctx) -> list[SandboxPlan]` | npm ci with scripts off, build when scripted, npm test offline when written. | done |
 | `Npm.agent_tools(ctx) -> list[AgentTool]` | find_imports and find_call_sites over the app's own source files. | done |
-| `Npm.vendor_dirs` | `node_modules`, `bower_components`. | done |
+| `Npm.vendor_dirs` | `detect.INSTALLED`: `node_modules`, `bower_components`; the base `kind_of` skips files under them. | done |
 
 ## guardian/packages/npm/detect.py
 
-npm file routing: installed copies under node_modules are not project manifests.
+npm file routing: installed-package folders whose files are never project manifests.
 
 | Name | Purpose | Status |
 |---|---|---|
-| `installed_copy(rel_path) -> bool` | Return whether rel_path lies inside an installed-packages folder. | done |
+| `INSTALLED` | `node_modules`, `bower_components`. | done |
 
 ## guardian/packages/npm/inventory.py
 
@@ -1088,3 +1092,110 @@ s6 sandbox: apply the A2-approved set as is, install, build, test, rescan on s3'
 | `_attempt(run, set_id) -> str` | Return the first <set>-<n> no work copy, rescan folder or log uses (raw/ is write-once, B-064). | done |
 | `validate(run, cfg, registry, set_id, box) -> S6Result` | Run s6 for one set: refuse unless A2 approved its exact hash; otherwise checks, comparison, verdict. | done |
 | `not_run(run, why) -> S6Result` | Record s6 as not_run with the reason (no approved set, Docker missing). | done |
+
+## guardian/packages/python/__init__.py
+
+Python plugin: requirements, PEP 621, Pipfile inventory; index leaks, imports, pin plans, sandbox.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Python` | pip requirements files; pyproject.toml, Pipfile and lockfiles are inventoried, never edited, in v1. | done |
+| `Python.kind_of(rel_path) -> FileKind \| None` | Route manifests and lockfiles, any .txt in requirements/, never files under vendor_dirs. | done |
+| `Python.entries(ctx) -> list[inventory.Entry]` | Dependency entries of the manifests s1 routed here; -r includes are followed once. | done |
+| `Python.inventory(ctx, components) -> PluginInventory` | Direct flags and lines on Syft's pins, pins Syft does not read added, unpinned entries as gaps. | done |
+| `Python.leaks(ctx, paths) -> list[Secret]` | Index URLs with credentials in pip config, requirements, Pipfile, pyproject; not in vendor_dirs. | done |
+| `Python.reachability(ctx, components) -> dict[str, Reachability]` | Import search over the app's own .py files: R1 or unknown. | done |
+| `Python.agent_tools(ctx) -> list[AgentTool]` | find_imports and find_call_sites over the app's own .py files. | done |
+| `Python.plan_fix(ctx, name, versions, to) -> Fix` | replace_line on == pins in requirements files; manual for every other source. | done |
+| `Python.refresh_lock(ctx, changed) -> Relock` | Pins are the lock: pip config moved aside, index options stripped, no relock. | done |
+| `Python.test_plan(ctx) -> list[SandboxPlan]` | pip install --user per requirements folder from the configured index; pytest when listed. | done |
+| `Python.norm_name(name) -> str` | PEP 503 name. | done |
+| `Python.version_key(version) -> tuple[tuple[int, int \| str], ...]` | PEP 440 order. | done |
+| `Python.vendor_dirs` | `detect.INSTALLED`: site-packages, dist-packages, __pypackages__, .venv, venv, .tox, .nox. | done |
+
+## guardian/packages/python/detect.py
+
+Python file routing: requirements files by name or folder; installed copies are not project manifests.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `INSTALLED` | site-packages, dist-packages, __pypackages__, .venv, venv, .tox, .nox. | done |
+| `is_requirements(rel_path) -> bool` | Return whether rel_path is a pip requirements file: requirements*.txt or any .txt in requirements/. | done |
+
+## guardian/packages/python/inventory.py
+
+Python inventory: pins from requirements files, PEP 621 pyproject.toml and Pipfile, gaps for the rest.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `Entry` | One dependency line: file, first line, text, PEP 503 name, pinned version or the reason it has none. | done |
+| `norm(name) -> str` | PEP 503 name: runs of -, _ and . become one -, lowercased. | done |
+| `parse_req(kind, file, line, text, dev) -> Entry` | Parse one PEP 508 requirement; == and === without a wildcard are pins, anything else gets a reason. | done |
+| `_logical_lines(text) -> list[tuple[int, str]]` | Join backslash continuations, drop comments and blanks; each line keeps its first line number. | done |
+| `requirements(root, rel, seen) -> list[Entry]` | Entries of one requirements file and the files it includes with -r; each file is read once. | done |
+| `_line_of(lines, start, found) -> int` | Return the 1-based number of the first line from start where found(line) holds, else start + 1. | done |
+| `pyproject(text, rel) -> list[Entry]` | Entries of [project] dependencies (prod) and optional-dependencies (dev unknown). | done |
+| `pipfile(text, rel) -> list[Entry]` | Entries of [packages] (prod) and [dev-packages] (dev); "*" is unpinned, git and path not registry. | done |
+| `build(entries, components, evidence) -> PluginInventory` | Mark Syft's pinned components direct with lines; add pins Syft missed; unpinned entries are gaps. | done |
+
+## guardian/packages/python/reachability.py
+
+Python reachability: an app import of a distribution's module gives R1; never R0 (import names differ).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `app_files(root) -> list[str]` | Return the app's own .py files under root: no virtual environments or installed packages. | done |
+| `imports(text) -> list[tuple[int, str, list[str]]]` | Return (line, top-level module, names bound in the file) per import; relative imports skipped. | done |
+| `import_sites(root) -> dict[str, list[str]]` | Return top-level module -> "file:line" sites that import it. | done |
+| `modules_for(distribution) -> set[str]` | Module names a distribution is assumed to provide: its name with _ for -, and without "python-". | done |
+| `sites_for(sites, distribution) -> list[str]` | Return the import sites of every module the distribution is assumed to provide. | done |
+| `reachability(ctx, components) -> dict[str, Reachability]` | R1 when an app file imports the distribution's module; no entry otherwise (unknown, prior kept). | done |
+
+## guardian/packages/python/agent_tools.py
+
+Python agent tools: find_imports and find_call_sites over the app's own .py files (read-only).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `_package(args) -> str` | Read the distribution name argument. | done |
+| `find_imports(ctx, args) -> ToolOut` | List the app files and lines that import the distribution's module. | done |
+| `find_call_sites(ctx, args) -> ToolOut` | List lines calling a name bound by importing the distribution (x.f(...), f(...)); max 50 lines. | done |
+| `agent_tools() -> list[AgentTool]` | Return the Python tools offered to agents next to the generic ones. | done |
+
+## guardian/packages/python/leaks.py
+
+Python leaks: index URLs with credentials in pip config, requirements, Pipfile, pyproject (secret).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `wants(path) -> bool` | Return whether path is a project file that can carry an index URL. | done |
+| `credential(m) -> bool` | True when the URL carries a literal password, or a token as the user of an http(s) URL. | done |
+| `leaks(ctx, paths) -> list[Secret]` | Return one secret per line holding an index URL with credentials; values are read, never stored. | done |
+
+## guardian/packages/python/remedy.py
+
+Python plan_fix: == pins in requirements files are rewritten; any other source is manual (Task 4).
+
+| Name | Purpose | Status |
+|---|---|---|
+| `version_key(version) -> tuple[tuple[int, int \| str], ...]` | PEP 440 order; the first part is (epoch, major), which s5 reads as the major. Others: generic. | done |
+| `_edit(ctx, e, to) -> Edit` | replace_line on the pin's first line: the version after == or === becomes to, the rest is kept. | done |
+| `plan_fix(ctx, entries, components, name, versions, to) -> Fix` | Rewrite each requirements pin of name at a listed version; else the v1 reason for a manual plan. | done |
+
+## guardian/packages/python/sandbox.py
+
+Python sandbox: pip config moved aside, index options stripped, pip install --user, offline pytest.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `_walk(root) -> list[str]` | Return project files under root, skipping .git and installed-package folders. | done |
+| `_hosts(text) -> str` | Return ' (index host, ...)' for the URLs or trusted hosts in text, never their credentials. | done |
+| `move_pip_config(root) -> list[str]` | Move every pip.conf and pip.ini under root out of the tree; return findings naming each index host. | done |
+| `requirement_files(root) -> list[str]` | Return every requirements file under root and each file they include with -r. | done |
+| `strip_index_options(root) -> tuple[list[str], list[str]]` | Remove index and find-links lines from every requirements file; return changed files and findings. | done |
+| `refresh_lock(ctx, changed) -> Relock` | No relock: pins are the lock; pip config moved aside and index options stripped in the set's copy. | done |
+| `test_plans(ctx) -> list[SandboxPlan]` | One plan per folder with requirements*.txt: pip install --user, configured index, pytest if listed. | done |
+
+## guardian/packages/python/knowledge.md
+
+Nine Python facts for agent prompts (import names, PEP 503 names, pins, includes and hashes, pip config, sdist builds, locks, dynamic imports, PEP 440 order).

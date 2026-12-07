@@ -3,7 +3,7 @@
 from typing import ClassVar
 
 from guardian.core import evidence
-from guardian.core.base import AgentTool, BuildTarget, FileKind, PackageType, SandboxPlan
+from guardian.core.base import AgentTool, BuildTarget, PackageType, SandboxPlan
 from guardian.core.context import Ctx
 from guardian.core.models import (
     ArchiveRef,
@@ -39,11 +39,7 @@ class Npm(PackageType):
     manifests: ClassVar[tuple[str, ...]] = ("package.json",)
     lockfiles: ClassVar[tuple[str, ...]] = ("npm-shrinkwrap.json", "package-lock.json")
     priority: ClassVar[int] = 10
-    vendor_dirs: ClassVar[tuple[str, ...]] = ("node_modules", "bower_components")
-
-    def kind_of(self, rel_path: str) -> FileKind | None:
-        """Route package.json and lockfiles, except installed copies under node_modules."""
-        return None if detect.installed_copy(rel_path) else super().kind_of(rel_path)
+    vendor_dirs: ClassVar[tuple[str, ...]] = detect.INSTALLED
 
     def locks(self, ctx: Ctx) -> list[inventory.Lock]:
         """Parse the lockfiles s1 routed to this plugin; npm-shrinkwrap.json wins over package-lock.json."""

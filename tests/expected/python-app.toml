@@ -11,11 +11,13 @@ source = "tests/fixtures/repos/python-app/requirements.txt"
 [[components]]
 purl = "pkg:pypi/requests@2.19.1"
 direct = true
+line = 1
 source = "python-app/requirements.txt line 1"
 
 [[components]]
 purl = "pkg:pypi/urllib3@1.24.1"
 direct = true
+line = 2
 source = "python-app/requirements.txt line 2"
 
 [[gaps]]

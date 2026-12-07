@@ -43,10 +43,20 @@ def syft(src: Path, json_out: Path, cdx_out: Path) -> proc.ProcResult:
     return proc.run(args, timeout_s=TIMEOUT_S, env={"SYFT_CACHE_DIR": str(workspace.cache_dir("syft"))})
 
 
+def _grype(source: str, snapshot: Path) -> proc.ProcResult:
+    """Run Grype on source (scheme:path) against the snapshot's database only; JSON on stdout."""
+    args = [_exe("grype"), source, "-c", str(CONFIG / "grype.yaml"), "-o", "json", "-q"]
+    return proc.run(args, timeout_s=TIMEOUT_S, env={"GRYPE_DB_CACHE_DIR": str(snapshot / "grype")})
+
+
 def grype(sbom: Path, snapshot: Path) -> proc.ProcResult:
     """Run Grype on a Syft JSON SBOM against the snapshot's database only; JSON on stdout."""
-    args = [_exe("grype"), f"sbom:{sbom}", "-c", str(CONFIG / "grype.yaml"), "-o", "json", "-q"]
-    return proc.run(args, timeout_s=TIMEOUT_S, env={"GRYPE_DB_CACHE_DIR": str(snapshot / "grype")})
+    return _grype(f"sbom:{sbom}", snapshot)
+
+
+def grype_purls(purls: Path, snapshot: Path) -> proc.ProcResult:
+    """Run Grype on a file of purls, one per line, against the snapshot's database only (D72)."""
+    return _grype(f"purl:{purls}", snapshot)
 
 
 def grype_db_update(dest: Path) -> proc.ProcResult:

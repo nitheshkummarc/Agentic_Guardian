@@ -81,8 +81,14 @@ class PackageType:
     # Installed third-party package folders: skipped by agent searches; their text is the package's own (R7).
     vendor_dirs: ClassVar[tuple[str, ...]] = ()
 
+    def vendored(self, rel_path: str) -> bool:
+        """Return whether rel_path lies inside one of vendor_dirs."""
+        return any(part in self.vendor_dirs for part in rel_path.split("/")[:-1])
+
     def kind_of(self, rel_path: str) -> FileKind | None:
-        """Return manifest or lockfile when the file name matches a declared pattern, else None."""
+        """Return manifest or lockfile when the file name matches a declared pattern outside vendor_dirs."""
+        if self.vendored(rel_path):
+            return None
         base = rel_path.rsplit("/", 1)[-1]
         if any(fnmatch(base, p) for p in self.lockfiles):
             return "lockfile"

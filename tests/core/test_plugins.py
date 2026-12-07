@@ -103,6 +103,24 @@ def test_base_defaults_are_generic() -> None:
     assert sorted(["1.10", "1.9"], key=pt.version_key) == ["1.9", "1.10"]
 
 
+def test_base_kind_of_skips_vendor_dirs() -> None:
+    """The generic kind_of routes a manifest by name but never one inside a declared vendor_dirs folder."""
+
+    class Vendored(base.PackageType):
+        """Toy with a vendor folder."""
+
+        manifests = ("toy.json",)
+        lockfiles = ("toy.lock",)
+        vendor_dirs = ("deps",)
+
+    pt = Vendored()
+    assert (pt.kind_of("a/toy.json"), pt.kind_of("toy.lock")) == ("manifest", "lockfile")
+    assert (pt.kind_of("deps/x/toy.json"), pt.kind_of("a/deps/toy.lock")) == (None, None)
+    assert pt.kind_of("deps.toy.json") is None and pt.kind_of("deps/toy.json.bak") is None
+    # A file named like the folder is not inside it.
+    assert pt.vendored("a/deps/x") and not pt.vendored("a/deps")
+
+
 def test_safe_isolates_a_failing_hook() -> None:
     """safe() turns an exception into a recorded plugin error and returns the default (design rule 5)."""
 

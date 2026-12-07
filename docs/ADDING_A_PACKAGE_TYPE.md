@@ -5,7 +5,7 @@ A package type (ecosystem) is one folder, `guardian/packages/<name>/`, with an `
 ## Contract
 
 - Declare `name` (the folder name), `purl_types`, `manifests` and/or `lockfiles` (file name patterns) and `priority`.
-- Optionally declare `vendor_dirs`: folders of installed third-party packages (npm: `node_modules`). Agent searches skip them, and text read from them never counts as evidence of safety.
+- Optionally declare `vendor_dirs`: folders of installed third-party packages (npm: `node_modules`). The default `kind_of` never routes a file under them (`vendored(rel_path)`), agent searches skip them, and text read from them never counts as evidence of safety.
 - Never import another plugin. `core/`, `steps/`, `rules/` and `agents/` never import a plugin or name one (`contract/test_no_language_in_core`).
 - Every hook call goes through `pipeline.safe()`: an exception is recorded as a plugin error and the run goes on.
 
@@ -15,7 +15,7 @@ Override only what the ecosystem improves; everything else keeps the generic def
 
 | Hook | Step | Default | Returns |
 |---|---|---|---|
-| `kind_of(rel_path)` | s1 | match `manifests` and `lockfiles` | `"manifest"`, `"lockfile"` or `None` |
+| `kind_of(rel_path)` | s1 | match `manifests` and `lockfiles` outside `vendor_dirs` | `"manifest"`, `"lockfile"` or `None` |
 | `inventory(ctx, components)` | s2 | Syft's components unchanged | `PluginInventory`: components, extra edges, coverage gaps |
 | `signals(ctx, components)` | s3 | none | `PluginSignals`: package signals (`target = "package"`, purl, lockfile line), counts, notes |
 | `build_file_signals(ctx, path, text, target)` | s3 | none | signals for one Dockerfile (`container`) or workflow (`ci`) |

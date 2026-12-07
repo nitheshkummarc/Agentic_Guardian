@@ -1,4 +1,4 @@
-# Supply Guardian: design v3.14
+# Supply Guardian: design v3.15
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
@@ -6,6 +6,14 @@ Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, o
 - **Status:** phases 0 to 5 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset; phase 5 live s6 not_run until Docker is installed); phase 6 (Python plugin, more agents) next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
+
+## What changed from v3.14
+
+| Change | Section |
+|---|---|
+| s3 runs Grype a second time, on `raw/plugin-purls.txt`, for components no Syft artifact covers (plugin-only pins such as PEP 621 and Pipfile), on the same database snapshot; its findings carry the tool label `grype-purls`, so s6 never counts them fixed from a Syft-based rescan (D21) | 3 (Task 1, Task 2), 8, 13 D72 |
+| Python plugin (`packages/python/`): `requirements*.txt` (and any `.txt` in `requirements/`, `-r` includes followed), PEP 621 `[project]` and `Pipfile` pins inventoried with direct, dev and line; unpinned, URL, editable and constraint lines are gaps with reasons; `vendor_dirs` for virtual environments and site-packages; index URLs with credentials are `pip-index-credentials` secrets; import search gives R1 only (a distribution's module name can differ, so never R0); `replace_line` plans for `==` pins, manual plans with the Task 4 reasons (plus "pinned with --hash" and "not pinned with =="); no relock (pins are the lock): `pip.conf`/`pip.ini` moved aside and index options stripped in the set's copy; s6 installs with `pip install --user --isolated` from the configured index, wheels only while `[sandbox] scripts` is off, `pytest` offline when listed | 3 (Task 4, Task 5), 5, 6 |
+| The generic `kind_of` never routes a file under the plugin's `vendor_dirs` (`PackageType.vendored`); plugins no longer repeat that check | 6 |
 
 ## What changed from v3.13
 
@@ -502,7 +510,7 @@ supply-guardian/
 
 | Hook | Step | Generic default | What a plugin adds |
 |---|---|---|---|
-| `kind_of(rel_path)` (claims, detect) | s1 | match filename patterns | monorepos, workspaces, nested manifests; skip installed copies (npm: `node_modules/`) |
+| `kind_of(rel_path)` (claims, detect) | s1 | match filename patterns outside `vendor_dirs` | monorepos, workspaces, nested manifests, extra names (Python: any `.txt` in `requirements/`) |
 | `inventory(ctx, components) -> PluginInventory` | s2 | Syft components of this purl type, unchanged | direct/dev, lockfile lines, bundled origin; edges and coverage gaps added to Syft's |
 | `norm_name`, `version_key` | all | lowercase; compare numeric parts (heuristic) | PEP 503 names, PEP 440 or semver order |
 | `signals(ctx, components) -> list[Signal]` | s3 | none | typosquat, install scripts, suspicious update, non-registry source, integrity mismatch (target `package`, with purl and lockfile line) |
@@ -518,7 +526,7 @@ supply-guardian/
 
 **Plugin contract:**
 - Declare `name`, `purl_types`, `manifests`, `lockfiles` and `priority`, and expose `PLUGIN`.
-- Optionally declare `vendor_dirs`: folders that hold installed third-party packages (npm: `node_modules`). Agent tools skip them in searches, and text read from them is a package's own text (R7).
+- Optionally declare `vendor_dirs`: folders that hold installed third-party packages (npm: `node_modules`). The generic `kind_of` never routes a file under them (`vendored(rel_path)`), agent tools skip them in searches, and text read from them is a package's own text (R7).
 - Never import another plugin.
 - Two plugins with the same priority claiming one file is reported as a conflict.
 
@@ -1074,6 +1082,7 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D69 | Agent models (free tiers) | Triage Analyst and Rebuttal on Groq `openai/gpt-oss-120b`; Challenger on Groq `qwen/qwen3.8-27b` | One model for both; DeepSeek or paid Gemini for the Challenger | Two model families, both free, separate daily quotas; gpt-oss-120b answered 10 of 10 triage runs right in the first eval | Free quotas (8,000 tokens a minute, 200,000 a day per model) cap a run at about 27 agent calls a day | A paid tier, or a model with better hold-out counts |
 | D70 | Fallback model | Gemini free tier answers a request the agent's own model failed, always on once a key and model id are set; owner accepts training and human review of prompts; calls it answered are listed and flagged | No fallback; paid Gemini; fallback only for public repos | Runs finish on free quotas | Analysed code may be used by Google for training | The owner moves to a paid tier |
 | D71 | Approval API stack | FastAPI 0.165.2 and uvicorn 0.55.0, pinned; served by `guardian ui` on 127.0.0.1 only, Host header allow-list, JSON bodies only; approvals in `approvals.json` written only by `api/routes_approval.py` | Flask; stdlib `http.server`; CLI approvals | Pydantic request models refuse unknown fields; a test client for every gate; the API phase 7 extends | Two runtime dependencies (FastAPI also pulls `opentelemetry-api`, the API package only: no exporter, nothing sent); no login, so the server binds loopback only | The UI needs remote or multi-user access |
+| D72 | Scanning components only a plugin found | s3 runs Grype on a purl list of components no Syft artifact covers, same database snapshot, raw output kept, tool label `grype-purls` (owner, 2026-12-07) | Leave them unscanned as a recorded gap; one Grype run on a purl list of every component | Pins Syft cannot read (PEP 621, Pipfile) get findings and plans; Syft's file locations stay on everything Syft found; the distinct label keeps s6 honest | OSV-Scanner reads none of these files, so their findings come from one scanner; s6 cannot confirm their fixes | Syft or OSV-Scanner read these formats |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

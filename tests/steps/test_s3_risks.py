@@ -19,8 +19,9 @@ OUT = Path(__file__).resolve().parents[1] / "fixtures" / "tool-output"
 PINS = {n: p.version for n, p in binaries.load_lock().items()}
 FIXTURE = PurePath("@@FIXTURE@@")
 BOTH = ["grype", "osv-scanner"]
-# Neither Syft nor OSV-Scanner reads PEP 621 dependencies; the Python plugin fills this (phase 6).
+# Neither Syft nor OSV-Scanner reads PEP 621 dependencies; the plugin's purl scan covers them (D72).
 NO_SOURCE = {"python-pyproject-app"}
+PURLS_RAW = "python-pyproject-app.purls.grype.json"
 # Vulnerability half of s3 only; leaks have their own tests (test_s3_leaks.py).
 S3_CFG: dict[str, Any] = {
     "scanners": {"db_cache": ".cache/db", "db_max_age_days": 1},
@@ -98,6 +99,50 @@ def test_pyproject_gap_gives_no_findings() -> None:
     """No tool reads PEP 621 dependencies: no finding is invented for the expected jinja2 advisories."""
     assert build.expected("python-pyproject-app")["vulns"]
     assert _vulns("python-pyproject-app") == []
+
+
+def _jinja2() -> Component:
+    """The component the Python plugin adds for pyproject.toml line 6 (found by python only)."""
+    return Component(
+        purl="pkg:pypi/jinja2@2.10",
+        type="pypi",
+        name="jinja2",
+        version="2.10",
+        locations=["pyproject.toml"],
+        direct=True,
+        found_by=["python"],
+        evidence=["E0001"],
+    )
+
+
+def test_purl_scan_records_equal_known_answers() -> None:
+    """Grype purl mode (locations null, grype 0.122.1) parses; jinja2 findings equal the expected groups."""
+    doc = json.loads(_raw("grype", PURLS_RAW) or b"{}")
+    assert all(m["artifact"]["locations"] is None for m in doc["matches"])
+    recs, no_purl = s3_risks.grype_records(doc, s3_risks.GRYPE_PURLS)
+    assert no_purl == 0 and {r.tool for r in recs} == {s3_risks.GRYPE_PURLS}
+    assert all(r.location is None and r.fixed_in for r in recs)
+    for r in recs:
+        r.evidence = "E0002"
+    vulns = s3_risks.merge(recs, [_jinja2()])
+    groups = _expected_groups("python-pyproject-app")
+    assert {v.purl for v in vulns} == set(groups)
+    assert sorted(sorted({v.advisory, *v.aliases}) for v in vulns) == sorted(
+        sorted(g) for g in groups[_jinja2().purl]
+    )
+    assert all(v.found_by == [s3_risks.GRYPE_PURLS] and v.locations == ["pyproject.toml"] for v in vulns)
+
+
+def test_purl_scan_fix_is_preferred_like_grype() -> None:
+    """The purl scan is Grype: its matched-range fix wins over OSV's list of every range's fix."""
+    grype_p = s3_risks.Record(
+        s3_risks.GRYPE_PURLS, "pkg:pypi/jinja2@2.10", {"GHSA-a"}, None, [], ["2.11.3"], None, None, {}, "E1"
+    )
+    osv = s3_risks.Record(
+        s3_risks.OSV, "pkg:pypi/jinja2@2.10", {"GHSA-a"}, None, [], ["2.10.1", "2.11.3"], None, None, {}, "E2"
+    )
+    (v,) = s3_risks.merge([grype_p, osv], [_jinja2()])
+    assert v.fixed_in == ["2.11.3"] and v.found_by == [s3_risks.GRYPE_PURLS, s3_risks.OSV]
 
 
 def test_unpinned_requirement_is_version_assumed_by_the_scanner() -> None:
@@ -316,10 +361,11 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     run = workspace.new_run(tmp_path / "runs")
     run.write_step("s2", S2Result(status="ok", components=_components("npm-app")))
     snap = make_snap(tmp_path / "db", "2026-11-27", {"EcoA": b"aaa"})
-    calls: dict[str, list[Any]] = {"grype": [], "osv": [], "fill": []}
+    calls: dict[str, list[Any]] = {"grype": [], "osv": [], "fill": [], "purls": []}
     answers: dict[str, list[proc.ProcResult]] = {
         "grype": [proc.ProcResult((), 0, _raw("grype", "npm-app.grype.json") or b"", "", 0.0)],
         "osv": [proc.ProcResult((), 1, _raw("osv-scanner", "npm-app.osv.json") or b"", "", 0.0)],
+        "purls": [proc.ProcResult((), 0, _raw("grype", PURLS_RAW) or b"", "", 0.0)],
     }
 
     def grype(sbom: Path, snapshot: Path) -> proc.ProcResult:
@@ -332,7 +378,13 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         calls["osv"].append((src, db_dir, download))
         return answers["osv"].pop(0)
 
+    def grype_purls(purls: Path, snapshot: Path) -> proc.ProcResult:
+        """Replay Grype on a purl list; record the list it was given."""
+        calls["purls"].append((purls, snapshot, purls.read_text(encoding="utf-8")))
+        return answers["purls"].pop(0)
+
     monkeypatch.setattr(s3_risks.scanners, "grype", grype)
+    monkeypatch.setattr(s3_risks.scanners, "grype_purls", grype_purls)
     monkeypatch.setattr(s3_risks.scanners, "osv", osv)
     monkeypatch.setattr(s3_risks.dbcache, "current", lambda *a, **k: snap)
     monkeypatch.setattr(s3_risks.dbcache, "fill_osv", lambda s, src: (calls["fill"].append(s), ["EcoB"])[1])
@@ -419,6 +471,43 @@ def test_not_run_without_snapshot(setup: dict[str, Any], monkeypatch: pytest.Mon
     res = s3_risks.risks(setup["run"], S3_CFG)
     assert res.status == "not_run" and "grype db update" in res.notes[0]
     assert setup["calls"]["grype"] == []
+
+
+def test_plugin_only_components_get_a_purl_scan(setup: dict[str, Any]) -> None:
+    """D72: a component no Syft artifact covers goes in raw/plugin-purls.txt, scanned on the snapshot."""
+    run = setup["run"]
+    s2 = run.read_step("s2", S2Result)
+    no_version = _jinja2().model_copy(update={"purl": "pkg:pypi/click", "name": "click", "version": None})
+    run.write_step("s2", s2.model_copy(update={"components": [*s2.components, _jinja2(), no_version]}))
+    res = s3_risks.risks(run, S3_CFG)
+    ((purls, snap, listed),) = setup["calls"]["purls"]
+    assert (purls, snap) == (run.raw_path("plugin-purls.txt"), setup["snap"])
+    assert listed == "pkg:pypi/jinja2@2.10\n"
+    scan = next(s for s in res.scans if s.tool == s3_risks.GRYPE_PURLS)
+    assert scan.status == "ok" and scan.version == PINS["grype"] and scan.evidence
+    assert run.raw_path("grype-purls.json").read_bytes() == _raw("grype", PURLS_RAW)
+    jinja = [v for v in res.vulns if v.purl == "pkg:pypi/jinja2@2.10"]
+    assert len(jinja) == 6 and all(v.found_by == [s3_risks.GRYPE_PURLS] for v in jinja)
+    assert res.counts["grype_purls"] == 6 and res.counts["plugin_purls"] == 1
+    assert res.status == "ok" and res.counts["both"] == 14
+
+
+def test_no_plugin_only_component_means_no_purl_scan(setup: dict[str, Any]) -> None:
+    """Every component found by Syft: no purl list, no third scan, no grype-purls ScanRun."""
+    res = s3_risks.risks(setup["run"], S3_CFG)
+    assert setup["calls"]["purls"] == [] and not setup["run"].raw_path("plugin-purls.txt").exists()
+    assert [s.tool for s in res.scans] == ["grype", "osv-scanner"] and res.counts["plugin_purls"] == 0
+
+
+def test_failed_purl_scan_is_inconclusive(setup: dict[str, Any]) -> None:
+    """A purl scan that fails leaves the step inconclusive with a note; the other scanners' findings stay."""
+    run = setup["run"]
+    s2 = run.read_step("s2", S2Result)
+    run.write_step("s2", s2.model_copy(update={"components": [*s2.components, _jinja2()]}))
+    setup["answers"]["purls"] = [_fail(1)]
+    res = s3_risks.risks(run, S3_CFG)
+    assert res.status == "inconclusive" and res.counts["both"] == 14
+    assert any(n.startswith(f"{s3_risks.GRYPE_PURLS} failed") for n in res.notes)
 
 
 def test_raw_output_is_never_replaced(setup: dict[str, Any]) -> None:

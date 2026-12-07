@@ -88,7 +88,12 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-062 | fixed | 5 | sandbox | Two sandbox mutations survived: a rejected A2 set was never tested; a node_modules skip in move_npmrc had no case |
 | B-063 | fixed | 5 | sandbox | s6 rescan reported "no scanner ran" when the run folder was given as a relative path |
 | B-064 | fixed | 5 | sandbox | A second s6 run on a set crashed (FileExistsError) when the first wrote no install log |
+| B-065 | fixed | 6 | python plugin | `grype_records` assumed `locations` is a list; Grype on a purl list writes null |
+| B-066 | won't fix | 6 | python plugin | `probe_tools.scrub` misses an 8.3 short path given as the fixture root |
+| B-067 | fixed | 6 | python plugin | `inventory.build` dropped a Syft component sharing a PEP 503 name and version with another |
+| B-068 | fixed | 6 | python plugin | routing test never checked a file under `.venv/` alone |
 | B-069 | fixed | 6 | python plugin | OSV database move into the snapshot crashed the run on a brief Windows lock |
+| B-070 | fixed | 6 | python plugin | `vendored` test passed when the file name itself was checked against vendor_dirs |
 
 ## Entries
 
@@ -880,6 +885,54 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Regression test: `tests/steps/test_s6_sandbox.py::test_rerunning_s6_on_a_set_never_reuses_an_attempt` (two runs with no install, `work/` cleaned between them); both mutations fail it.
 - Prevention: every write-once path is named from a counter that looks at the write-once folder itself. The test's scripted sandbox now reports `ran=False` for not_run, like `run_box`.
 
+## B-065: grype_records assumed every match has a locations list
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module python plugin
+- Found by: tool probe (Grype 0.122.1 on a purl list, before the s3 code was written)
+- Symptom: every match in purl mode has `"artifact": {"locations": null, ...}`; `art.get("locations", [])` returns None and `for loc in None` raises TypeError, so the purl scan would crash s3.
+- Root cause: `steps/s3_risks.py` `grype_records` read locations with a default that applies only to a missing key, not to an explicit null; SBOM input always carried a list.
+- Fix: `art.get("locations") or []`; the record's location is None and the finding takes the component's locations in `merge`.
+- Why this fix: the null is Grype's real output for input without files (SAFETY.md); a default on the read covers both missing and null.
+- Regression test: `tests/steps/test_s3_risks.py::test_purl_scan_records_equal_known_answers` on the recorded `python-pyproject-app.purls.grype.json`.
+- Prevention: parsers are tested on each input mode the tool is run in, recorded from the pinned tool.
+
+## B-066: probe_tools.scrub misses an 8.3 short path given as the fixture root
+
+- Status: won't fix (the probe and every test pass workspace paths under `.cache/`, which scrub covers; the leak scan in the module check catches any miss)
+- Found: 2026-12-07, phase 6, module python plugin
+- Found by: manual run (leak grep of a recording made from the session scratch folder)
+- Symptom: `source.target` kept a user-folder short path in a scrubbed Grype output.
+- Root cause: `scripts/probe_tools.py` `scrub` replaces `fixture_root.resolve()`, the long path form; a root passed as an 8.3 short path is never matched.
+- Fix: none; the recording was redone from `.cache/probe/purls/` and holds `@@FIXTURE@@`.
+- Why this fix: recordings are only made from workspace folders (D54); widening scrub is not needed for that path.
+- Regression test: none (won't fix); `contract/test_tool_output` and the module check's text leak scan cover committed recordings.
+- Prevention: record tool output only from folders under the workspace.
+
+## B-067: inventory.build dropped a Syft component sharing a PEP 503 name and version
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module python plugin
+- Found by: ponytail-review of the module diff
+- Symptom: two Syft components such as `pkg:pypi/Jinja2@2.10` and `pkg:pypi/jinja2@2.10` collapse into one; the other is missing from s2, with its findings and evidence.
+- Root cause: `packages/python/inventory.py` `build` keyed the components it returns by (PEP 503 name, version), so a second purl with the same key overwrote the first.
+- Fix: the lookup maps each key to every component with it; `build` returns every input component plus the pins it adds, and marks each match.
+- Why this fix: s2 replaces the plugin's components with what `inventory` returns, so the hook must never drop one it was given.
+- Regression test: `tests/packages/python/test_python.py::test_build_keeps_every_component_sharing_a_name_and_version`.
+- Prevention: a plugin's inventory returns every component it received; lookups keyed by a normalised name hold lists.
+
+## B-068: routing test never checked a file under .venv/ alone
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module python plugin
+- Found by: break-to-prove (dropping `.venv` from `detect.INSTALLED` left the test passing)
+- Symptom: a `.venv/requirements.txt` would be routed as a project manifest with no failing test.
+- Root cause: `tests/packages/python/test_python.py::test_kind_of_routes_project_files_not_installed_copies` used `.venv` only in a path that also holds `site-packages`, which hides the file by itself.
+- Fix: a `.venv/requirements.txt` case.
+- Why this fix: each name in `INSTALLED` needs a path only it hides.
+- Regression test: the same test; the mutation now fails it.
+- Prevention: one routing case per vendor folder name.
+
 ## B-069: OSV database move into the snapshot crashed the run on a brief Windows lock
 
 - Status: fixed (2026-12-07)
@@ -891,3 +944,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the lock clears in seconds; a lasting one must leave a recorded, inconclusive s3, never a crashed run (D20).
 - Regression test: `tests/core/test_dbcache.py::test_add_missing_osv_waits_out_a_brief_lock` and `::test_add_missing_osv_lasting_lock_is_db_error`.
 - Prevention: filesystem calls on fresh downloads raise the module's own error type, which the step records.
+
+## B-070: vendored test passed when the file name itself was checked against vendor_dirs
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 6, module python plugin
+- Found by: break-to-prove (`rel_path.split("/")` without `[:-1]` in `PackageType.vendored` left the test passing)
+- Symptom: a file named like a vendor folder (`a/deps` with `vendor_dirs = ("deps",)`) would count as inside it with no failing test.
+- Root cause: `tests/core/test_plugins.py::test_base_kind_of_skips_vendor_dirs` checked only through `kind_of`, and no manifest pattern equals a vendor folder name, so the two forms gave the same answers.
+- Fix: the test calls `vendored` directly on a path ending in the folder name.
+- Why this fix: `vendored` is a hook on its own (the Python `leaks` filter uses it), so it is tested on its own.
+- Regression test: the same test; the mutation now fails it.
+- Prevention: a helper used by more than one hook is tested directly, not only through one caller.

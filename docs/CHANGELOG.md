@@ -1,5 +1,15 @@
 # Design changelog
 
+## v3.15 (7 Dec 2026)
+
+Phase 6 Python plugin; one owner decision.
+
+| Area | Change |
+|---|---|
+| s3 | Grype on a purl list for components no Syft artifact covers, same snapshot, label `grype-purls`; s6 never counts those findings fixed from a Syft rescan (owner, D72) |
+| Python plugin | requirements, PEP 621 and Pipfile pins inventoried with lines and gaps; index-URL credential secrets; R1-only import search; `replace_line` plans for `==` pins, manual otherwise; no relock, pip config moved aside and index options stripped; s6 `pip install --user --isolated`, wheels only with scripts off, offline pytest |
+| Plugin contract | the generic `kind_of` skips files under `vendor_dirs` (`PackageType.vendored`); npm and Python drop their own copy of that check |
+
 ## v3.14 (7 Dec 2026)
 
 Phase 5 (remediation, approval API, sandbox), decided while building it within DESIGN.md sections 3, 5, 8 and 9.

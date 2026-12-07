@@ -8,6 +8,8 @@ from guardian.core import binaries, evidence, identity, pipeline, plugins, scann
 from guardian.core.context import Ctx
 from guardian.core.models import Component, Edge, Gap, PluginError, PluginInventory, S1Result, S2Result
 
+SYFT = "syft"
+
 
 @dataclass
 class Parsed:
@@ -39,7 +41,7 @@ def parse_syft(doc: dict[str, Any], evidence_id: str) -> Parsed:
             name=a["name"],
             version=a.get("version") or None,
             locations=sorted(set(paths)),
-            found_by=["syft"],
+            found_by=[SYFT],
             evidence=[evidence_id],
         )
     edges = set()

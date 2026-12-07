@@ -8,7 +8,7 @@ import pytest
 from guardian.core import config, plugins, proc, sandbox, workspace
 from guardian.core.base import SandboxPlan
 from guardian.core.models import DbVersions, S3Result, S6Check, S6Result, Vuln
-from guardian.steps import gate_a, s6_sandbox
+from guardian.steps import gate_a, s3_risks, s6_sandbox
 from guardian.steps.s3_risks import Record
 from tests.steps.gates_helpers import FakeRelock, client, decide, make_run, plan
 
@@ -83,6 +83,13 @@ def test_fixed_only_when_a_tool_that_reported_it_ran_after() -> None:
     cmp = s6_sandbox.compare(before, after, {"grype"})
     assert (cmp.fixed, cmp.remaining, cmp.unconfirmed) == (["V0001"], ["V0002"], ["V0003"])
     assert cmp.new == ["pkg:npm/ms@2.1.3 GHSA-new"]
+
+
+def test_purl_scan_finding_is_never_fixed_by_a_syft_rescan() -> None:
+    """D72: a finding only the purl scan reported stays unconfirmed after a Grype and OSV-Scanner rescan."""
+    before = [vuln("V0001", "pkg:pypi/jinja2@2.10", "GHSA-a", [s3_risks.GRYPE_PURLS])]
+    cmp = s6_sandbox.compare(before, [], {s3_risks.GRYPE, s3_risks.OSV})
+    assert (cmp.fixed, cmp.unconfirmed) == ([], ["V0001"])
 
 
 # s6 on a real set built and approved over HTTP

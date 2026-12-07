@@ -11,6 +11,7 @@ source = "tests/fixtures/repos/python-pyproject-app/pyproject.toml"
 [[components]]
 purl = "pkg:pypi/jinja2@2.10"
 direct = true
+line = 6
 source = "python-pyproject-app/pyproject.toml line 6"
 
 [[gaps]]
