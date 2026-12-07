@@ -272,6 +272,19 @@ def _rescan_check(base: S6Check, cmp: Comparison, targeted: set[str]) -> S6Check
     return base
 
 
+def _attempt(run: Run, set_id: str) -> str:
+    """Return the first <set>-<n> no work copy, rescan folder or log uses (raw/ is write-once, B-064)."""
+    logs = run.raw_path("sandbox")
+    n = 1
+    while (
+        (run.root / "work" / "s6" / f"{set_id}-{n}").exists()
+        or run.raw_path(f"rescan/{set_id}-{n}").exists()
+        or (logs.is_dir() and any(logs.glob(f"{set_id}-{n}-*")))
+    ):
+        n += 1
+    return f"{set_id}-{n}"
+
+
 def validate(
     run: Run, cfg: dict[str, Any], registry: Registry, set_id: str, box: sandbox.Boxer = sandbox.run_box
 ) -> S6Result:
@@ -285,12 +298,7 @@ def validate(
     if why := _approved(run, s):
         return _refuse(run, res, why)
     res.checks.append(S6Check(name="set_hash", status="pass", detail=s.set_hash))
-    attempt = (
-        len(list(run.raw_path("sandbox").glob(f"{set_id}-*-install.log"))) + 1
-        if run.raw_path("sandbox").is_dir()
-        else 1
-    )
-    tag = f"{set_id}-{attempt}"
+    tag = _attempt(run, set_id)
     work = run.root / "work" / "s6" / tag
     res.checks.append(apply_set(run, s, work / "install"))
     plans = {p.id: p for p in run.read_step("plans", PlansResult).plans}

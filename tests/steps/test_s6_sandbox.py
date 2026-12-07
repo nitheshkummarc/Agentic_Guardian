@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from guardian.core import config, plugins, proc, sandbox
+from guardian.core import config, plugins, proc, sandbox, workspace
 from guardian.core.base import SandboxPlan
 from guardian.core.models import DbVersions, S3Result, S6Check, S6Result, Vuln
 from guardian.steps import gate_a, s6_sandbox
@@ -114,7 +114,9 @@ class Box:
         self.calls.append((box.argv, box.network))
         if self.touch_lock and box.argv[:2] == ("npm", "ci"):
             (work / "package-lock.json").write_bytes((work / "package-lock.json").read_bytes() + b" ")
-        return sandbox.BoxResult(self.status, f"scripted {self.status}", "log", True, 0)  # type: ignore[arg-type]
+        # Like run_box: a command that did not run writes no log.
+        ran = self.status != "not_run"
+        return sandbox.BoxResult(self.status, f"scripted {self.status}", "log", ran, 0)  # type: ignore[arg-type]
 
 
 def approved_set(tmp: Path, s3: S3Result | None = None) -> Any:
@@ -288,3 +290,25 @@ def test_rescan_hands_scanners_an_absolute_folder(tmp_path: Path, monkeypatch: p
     check, _, ran = s6_sandbox.rescan(run, CFG, s3, Path("relative-copy"), "A0001-1")
     assert seen == [tmp_path / "relative-copy"] * 2 and all(p.is_absolute() for p in seen)
     assert (check.status, ran) == ("not_run", set())
+
+
+def test_rerunning_s6_on_a_set_never_reuses_an_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B-064: two s6 runs where install never ran (no logs) still get attempts A0001-1 and A0001-2."""
+    run = approved_set(tmp_path)
+    tags: list[str] = []
+
+    def rescan(run: Any, cfg: Any, s3: Any, scan_dir: Path, tag: str) -> Any:
+        """Record the attempt tag; claim its write-once folder like the real rescan."""
+        tags.append(tag)
+        run.write_raw(f"rescan/{tag}/syft.json", b"{}")
+        return S6Check(name="rescan", status="not_run", detail="scripted"), [], set()
+
+    monkeypatch.setattr(s6_sandbox, "rescan", rescan)
+    for _ in range(2):
+        res = s6_sandbox.validate(run, CFG, REG, "A0001", Box("not_run"))
+        assert res.verdict == "PARTIAL"
+        # work/ is throwaway and may be cleaned; raw/ alone must keep attempts apart.
+        workspace.remove_tree(run.root / "work")
+    assert tags == ["A0001-1", "A0001-2"]

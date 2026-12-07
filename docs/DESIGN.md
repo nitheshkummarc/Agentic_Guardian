@@ -3,7 +3,7 @@
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 to 4 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset); phase 5 (remediation, needs Docker) next; progress per phase in `docs/verification/`.
+- **Status:** phases 0 to 5 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset; phase 5 live s6 not_run until Docker is installed); phase 6 (Python plugin, more agents) next; progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
 

@@ -1083,5 +1083,6 @@ s6 sandbox: apply the A2-approved set as is, install, build, test, rescan on s3'
 | `retry_each(run, cfg, registry, plans, tag, box) -> dict[str, Verdict]` | After FAILED: each plan alone with its own relocked lockfile (never shipped, no approval). | done |
 | `rescan(run, cfg, s3, scan_dir, tag)` | Scan the applied copy with Syft, Grype and OSV-Scanner on s3's recorded snapshot only. | done |
 | `_rescan_check(base, cmp, targeted) -> S6Check` | Fail when a targeted advisory remains; warn when one is unconfirmed or a new advisory appears. | done |
+| `_attempt(run, set_id) -> str` | Return the first <set>-<n> no work copy, rescan folder or log uses (raw/ is write-once, B-064). | done |
 | `validate(run, cfg, registry, set_id, box) -> S6Result` | Run s6 for one set: refuse unless A2 approved its exact hash; otherwise checks, comparison, verdict. | done |
 | `not_run(run, why) -> S6Result` | Record s6 as not_run with the reason (no approved set, Docker missing). | done |

@@ -203,3 +203,40 @@ Checked with no finding: no Docker socket path can be mounted (refused before th
 ### git
 
 `git status --porcelain` before the commit: `README.md`, `docs/` (BUGS, CHANGELOG, CODEMAP, DESIGN, PHASES, verification/phase-5), `guardian/cli.py`, `guardian/core/base.py`, `guardian/core/models.py`, `guardian/core/report.py`, `guardian/core/sandbox.py`, `guardian/packages/npm/__init__.py`, `guardian/packages/npm/sandbox.py`, `guardian/steps/gate_a.py`, `guardian/steps/s6_sandbox.py`, `results/19-sandbox/summary.md`, tests (`core/test_sandbox_cmd.py`, `steps/test_s6_sandbox.py`, `steps/test_set_hash.py`, `steps/test_lockfile_mismatch.py`, `steps/test_relock_isolation.py`, `steps/test_db_snapshot.py`, `steps/test_gates.py`, `steps/test_s3_risks.py`, `steps/test_s4_prioritise.py`). No path outside the workspace changed.
+
+## Phase 5 done when (2026-12-07)
+
+DESIGN.md section 12: "an approved set ends VERIFIED or PARTIAL honestly; a mismatched lockfile ends FAILED; `contract/test_only_http_approves` passes". Phase prompt (owner, Docker later): "plans and both gates work through HTTP with hashes; contract/test_only_http_approves passes; s6 verdict rules (VERIFIED, PARTIAL, FAILED) unit-tested; live s6 recorded not_run until Docker".
+
+Command: `uv run pytest tests/contract/test_only_http_approves.py tests/steps/test_gates.py tests/steps/test_conflict.py tests/steps/test_manual_plans.py tests/steps/test_s5_plans.py "tests/steps/test_s6_sandbox.py::test_verdict_rules" tests/steps/test_set_hash.py tests/steps/test_lockfile_mismatch.py tests/steps/test_relock_isolation.py tests/core/test_sandbox_cmd.py` gave `72 passed`.
+
+| Check | Expected | Actual | Result |
+|---|---|---|---|
+| Plans | one plan per package with `plan_hash`; npm-app equals the OSV known answers | `test_s5_plans.py` PASS; goof 102 plans (result 17), five targets equal an independent OSV recomputation | PASS |
+| A1 through HTTP by `plan_hash` | named decisions recorded with audit events; changed hash, manual approve and conflicts refused | `test_gates.py`, `test_conflict.py`, `test_manual_plans.py` PASS; goof copy over real HTTP (result 18) | PASS |
+| A2 through HTTP by `set_hash` | set with combined diff and one relock; changed set, unprepared lockfile, withdrawn A1 refused | `test_gates.py` PASS; goof copy: set A0001 `lockfile_not_prepared` without Docker, approve refused, reject recorded (result 18); with scripted Docker the set is `prepared` and A2 approves it (result 19) | PASS |
+| Only HTTP approves | approvals written only by `routes_approval.py` | `contract/test_only_http_approves.py` PASS (AST scan with planted writers) | PASS |
+| s6 verdict rules | FAILED if any fail; PARTIAL if any not_run or warn; VERIFIED only if all pass | `test_verdict_rules` (6 cases) PASS; scripted VERIFIED, PARTIAL and FAILED runs in `test_s6_sandbox.py` | PASS |
+| Mismatched lockfile ends FAILED | `npm ci` refusing an out-of-sync lockfile gives install fail and FAILED | `test_lockfile_mismatch.py` PASS with npm's message through the real `docker_cmd`; the live `npm ci` behaviour waits for Docker | PASS (unit), live not_run |
+| An approved set ends VERIFIED or PARTIAL honestly | live install, tests and rescan in Docker | Docker not installed: goof s6 `not_run` "waiting for Gate A2: no set approved yet; Docker not installed" (result 19); a scripted-Docker run ends FAILED from the real rescan, never a made-up VERIFIED | not_run (owner decision 2026-12-07) |
+| Live s6 recorded not_run until Docker | `not_run` with the reason, shown in the report | `steps/s6.json` and the report's s6 line on goof | PASS |
+
+## ponytail-audit (end of phase 5, 2026-12-07)
+
+Scope: the whole repo, deepest on the phase 5 flows (plans, gates, sets, s6, the API) and the paths they share (run folder, audit chain, scanners, plugins). Load assumed: one person on one machine, one `guardian ui` process.
+
+| Group | Finding | Case | Outcome |
+|---|---|---|---|
+| Must fix | A second s6 run on one set crashed | install did not run (Docker exit 125), so no log, so attempt `-1` reused and the write-once rescan files existed | B-064 fixed, regression test, 2 of 2 mutations caught |
+| Should fix | none open | the review findings of each module (B-057, B-058, B-061, retries never VERIFIED, docker 125, `move_npmrc` skip) were fixed before their commits | |
+| Known limits (decisions, not findings) | a set build holds the API lock for the relock (up to `[sandbox] timeout_s` per project); two `guardian ui` processes on one runs folder are not coordinated; `toml_set` not built | one local user; `docs/PHASES.md` Deferred | recorded |
+
+Not read in depth this pass: the scanner parsers (`steps/s3_risks.py`) and the agent harness, unchanged since their own audits (phase 2b, phase 4).
+
+## ponytail-debt
+
+`shortcut:` comments: one (`core/intel.py`, intel day folders never pruned), listed in `docs/PHASES.md` Deferred. New Deferred rows this phase: `toml_set`; live s6 and relock; `npm ci` mismatch and hostile `.npmrc` now unit-tested, live check waits for Docker.
+
+## Phase 5 status
+
+Done on 2026-12-07 with live s6 `not_run` until Docker (owner decision). Owner to-do: install Docker Desktop (WSL 2), `uv run guardian doctor`, then one live `guardian step s6` on an approved goof set.

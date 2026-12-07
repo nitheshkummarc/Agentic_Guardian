@@ -2,7 +2,7 @@
 
 How the build is run: one phase per working session. Each phase starts from the prompt below in a new session, works module by module on `main` (`.claude/rules/workflow.md`), and ends with its "done when" checks (DESIGN.md section 12) and a status update here.
 
-## Status (2026-12-06)
+## Status (2026-12-07)
 
 | Phase | Build | Status | Record |
 |---|---|---|---|
@@ -12,7 +12,7 @@ How the build is run: one phase per working session. Each phase starts from the 
 | 2b | Gitleaks wrapper, `rules/`, `secret` and `signal` kinds | done (2026-12-06) | `docs/verification/phase-2b.md`, results 12, 13 |
 | 3 | npm plugin | done (2026-12-06) | `docs/verification/phase-3.md`, result 14 |
 | 4 | agent harness, Triage Analyst, Challenger | done (2026-12-06); hold-out eval run once (quota-limited); re-run on the D69 models | `docs/verification/phase-4.md`, results 15, 16 |
-| 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | in progress (Docker later: live s6 not_run) | `docs/verification/phase-5.md` |
+| 5 | plan_fix, minimal approval API (A1, A2), s6 for npm | done (2026-12-07); live s6 not_run until Docker | `docs/verification/phase-5.md`, results 17, 18, 19 |
 | 6 | Python plugin, Package Inspector, Upgrade Reviewer | planned | |
 | 7 | run API, product frontend (`frontend/`), Gate B, s7 | planned (owner asked 2026-12-07) | |
 

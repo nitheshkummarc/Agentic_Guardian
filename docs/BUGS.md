@@ -87,6 +87,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-061 | fixed | 5 | approval API | The API's Host allow-list accepted `testserver`, a name only the test client needs |
 | B-062 | fixed | 5 | sandbox | Two sandbox mutations survived: a rejected A2 set was never tested; a node_modules skip in move_npmrc had no case |
 | B-063 | fixed | 5 | sandbox | s6 rescan reported "no scanner ran" when the run folder was given as a relative path |
+| B-064 | fixed | 5 | sandbox | A second s6 run on a set crashed (FileExistsError) when the first wrote no install log |
 
 ## Entries
 
@@ -865,3 +866,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the scanner wrappers' contract is absolute paths (as s3 gets from `workspace.RUNS`); s6 is the caller that can receive another root.
 - Regression test: the scripted-Docker run on a relative-free copy now rescans (36 targeted findings still reported, verdict FAILED, as the scripted relock does not regenerate the lockfile); unit tests stub `rescan`.
 - Prevention: paths handed to `core/scanners.py` are resolved first.
+
+## B-064: A second s6 run on a set crashed when the first wrote no install log
+
+- Status: fixed (2026-12-07)
+- Found: 2026-12-07, phase 5, end-of-phase ponytail-audit
+- Found by: ponytail-audit (reading `s6_sandbox.validate` against the write-once `raw/` rule), then reproduced by `test_rerunning_s6_on_a_set_never_reuses_an_attempt`
+- Symptom: `FileExistsError: ... rawescan\A0001-1\syft.json` on the second `guardian step s6` for one set, when the first run's install did not run (Docker exit 125: image not pulled).
+- Root cause: `steps/s6_sandbox.py` `validate` numbered attempts by counting `raw/sandbox/<set>-*-install.log`; an install that did not run writes no log, so the next run reused `<set>-1` and the rescan hit its own write-once files (`core/scanners.py` `syft` and `Run.write_raw` refuse existing output).
+- Fix: `_attempt` returns the first `<set>-<n>` that no work copy, rescan folder or sandbox log uses.
+- Why this fix: `raw/` is write-once by design, so the attempt number must come from what exists there, not from one kind of log; the work copy check alone fails once `work/` is cleaned.
+- Regression test: `tests/steps/test_s6_sandbox.py::test_rerunning_s6_on_a_set_never_reuses_an_attempt` (two runs with no install, `work/` cleaned between them); both mutations fail it.
+- Prevention: every write-once path is named from a counter that looks at the write-once folder itself. The test's scripted sandbox now reports `ran=False` for not_run, like `run_box`.
