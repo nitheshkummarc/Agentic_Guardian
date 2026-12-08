@@ -98,13 +98,13 @@ def test_relock_without_docker_is_not_run(tmp_path: Path, monkeypatch: pytest.Mo
     """No Docker: the relock is not_run with the reason, so the set is lockfile_not_prepared."""
     monkeypatch.setattr(sandbox, "find_docker", lambda: None)
     r = npm_sandbox.refresh_lock(ctx(project(tmp_path)), ["package.json"])
-    assert r.status == "not_run" and r.note == ".: Docker not installed"
+    assert r.status == "not_run" and r.note == "repository root: Docker not installed"
 
 
 def test_relock_failure_is_failed_with_the_folder(tmp_path: Path) -> None:
     """A relock that exits non-zero is failed and names the project folder."""
     r = npm_sandbox.refresh_lock(ctx(project(tmp_path)), ["package.json"], SeeBox("fail"))
-    assert r.status == "failed" and r.note == ".: scripted fail"
+    assert r.status == "failed" and r.note == "repository root: scripted fail"
 
 
 def test_test_plans_follow_package_json_scripts(tmp_path: Path) -> None:

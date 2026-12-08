@@ -100,6 +100,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-074 | fixed | 6 | more agents | BUGS.md held a raw carriage return inside a path, so git stored it as binary-like text with CRLF |
 | B-075 | fixed | 6 | more agents | Five new-agent tests passed with the code they cover broken |
 | B-076 | fixed | 6 | more agents | Groq 400 `tool_use_failed` twice on the answer turn: 5 of 12 Package Inspector hold-out runs, PH04 3 of 3 |
+| B-090 | fixed | 5 | sandbox | Relock notes named the repository root as "." (".: Docker not installed") |
 
 ## Entries
 
@@ -1154,3 +1155,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: a test must point at a file that exists for a jail to be what stops it; code with no effect is deleted, not kept untested.
 - Regression test: the two tests as tightened; 17 of 17 mutations caught.
 - Prevention: path checks are tested against a real file outside the allowed folder.
+
+## B-090: relock notes named the repository root as "."
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7 (in module sandbox, phase 5), while reading the Gate A2 page
+- Found by: manual run (Playwright click-through, `screens/24-a2-set.png`)
+- Symptom: the set's relock note read `.: Docker not installed`, and the set notes `npm relock not_run: .: Docker not installed`.
+- Root cause: `refresh_lock()` in `guardian/packages/npm/sandbox.py` prefixed the note with the folder from `PurePosixPath(...).parent`, which is `.` for a root `package.json`.
+- Fix: the note names `repository root` for the root folder and the folder path otherwise; the log keeps `[.]`.
+- Why this fix: the note is read by a person at Gate A2; the folder value itself is still right for the workdir.
+- Regression test: `test_relock_without_docker_is_not_run`, `test_relock_failure_is_failed_with_the_folder`, `test_without_docker_the_set_lockfile_is_not_prepared_and_cannot_be_approved` (all expect `repository root: ...`; they fail on the old text).
+- Prevention: text shown to a reviewer never uses `.` for a folder.

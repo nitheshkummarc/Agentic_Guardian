@@ -75,6 +75,7 @@ def refresh_lock(ctx: Ctx, changed: list[str], box: sandbox.Boxer = sandbox.run_
     files, logs = [], []
     for folder in folders:
         wd = "" if folder == "." else folder
+        where = wd or "repository root"
         r = box(sandbox.Box(IMAGE, argv, network=True, workdir=wd, env=ENV), root, ctx.config["sandbox"])
         logs.append(f"[{folder}] {r.note}\n{r.log}")
         if r.status != "pass":
@@ -82,7 +83,7 @@ def refresh_lock(ctx: Ctx, changed: list[str], box: sandbox.Boxer = sandbox.run_
                 status="not_run" if r.status == "not_run" else "failed",
                 flags=list(argv),
                 findings=findings,
-                note=f"{folder}: {r.note}",
+                note=f"{where}: {r.note}",
                 log="\n".join(logs),
             )
         files.append(_lockfile(root, wd))
