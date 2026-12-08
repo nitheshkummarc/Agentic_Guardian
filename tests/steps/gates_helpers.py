@@ -70,7 +70,7 @@ def make_run(tmp: Path, plans: list[Plan]) -> workspace.Run:
 def client(tmp: Path, registry: plugins.Registry | None = None) -> TestClient:
     """An HTTP client on the app serving tmp/runs with the fake relock plugin."""
     reg = registry or plugins.Registry({"fake": FakeRelock()})
-    return TestClient(create_app(tmp / "runs", config.load(), reg), base_url="http://127.0.0.1")
+    return TestClient(create_app(tmp / "runs", config.load(), reg), base_url="http://127.0.0.1/api")
 
 
 def decide(

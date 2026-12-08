@@ -1,5 +1,16 @@
 # Design changelog
 
+## v3.18 (8 Dec 2026)
+
+Phase 7 run API and frontend; one owner decision (2026-12-07).
+
+| Area | Change |
+|---|---|
+| Steps | `steps/sequence.py` runs s1 to s8 for `guardian run` and the run API; a raising step is failed, later steps `not_run`, s8 still runs |
+| API | `/api` prefix; `api/routes_runs.py` (start, list, read runs, step files, events as SSE, evidence, raw, reports, paths, settings, preflight); one background worker; older runs get counts and summaries from their step files through `sequence.describe` (D76) |
+| Run folder | `events.jsonl`: progress events; agent calls mirrored from their audit events by `agents/recorder.py` (D76) |
+| UI | product frontend in top-level `frontend/` (Vite, React, TypeScript, react-router; own tokens), served by `guardian ui`; replaces `guardian/ui/` (owner, D77) |
+
 ## v3.17 (8 Dec 2026)
 
 Phase 6 hold-out eval finding; no owner decision.

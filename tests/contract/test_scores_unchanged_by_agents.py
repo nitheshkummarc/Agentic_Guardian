@@ -14,8 +14,8 @@ from tests.agents.conftest import Scripted, final
 from tests.steps.test_s8_report import make_run
 
 CFG = config.load()
-# Modules allowed to read agent output: the agents themselves, the s5 step, the report (display) and the CLI.
-READERS = {"steps/s5_investigate.py", "core/report.py", "cli.py"}
+# Allowed readers of agent output: agents, s5, the sequence running s5, report and run API (display), CLI.
+READERS = {"steps/s5_investigate.py", "steps/sequence.py", "core/report.py", "api/routes_runs.py", "cli.py"}
 
 
 def _readers() -> list[str]:

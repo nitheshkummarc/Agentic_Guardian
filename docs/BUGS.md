@@ -1034,3 +1034,123 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the harness owns which tools a turn offers, and a turn without tools leaves the model no tool to answer through; it costs one request and counts against `max_turns`. Rejected: reading Groq's `failed_generation` as the answer (B-048: model text in an error path, provider-specific); more same-request retries (the B-048 retry repeated the failure in all 5 failed runs).
 - Regression test: `tests/agents/test_harness.py::test_rejected_output_is_asked_again_without_tools`, `::test_groq_tool_use_failed_reaches_the_tool_free_retry` (real client, mock Groq 400), `::test_rejected_output_without_tools_fails`, `::test_one_repair_can_fix_the_answer` (repair offers no tools); `tests/core/test_llm.py::test_tool_use_failed_is_retried_once` (`OutputRejected` for the output codes only). Break-to-prove: 8 of 8 mutations caught (`results/21-more-agents/raw/mutations-b076.json`). Live: one PH04 run after the fix: two 400s, then the tool-free request answered `unclear`.
 - Prevention: a turn that must answer offers no tools; provider output refusals are a typed error the harness can act on.
+
+## B-077: agent calls streamed after run_finished
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module run API
+- Found by: `tests/api/test_routes_runs.py::test_events_stream_steps_and_agent_calls_then_ends` (written first)
+- Symptom: the event stream of a run with one agent call ended `run_finished`, `agent_call`: the agent call came after the end, so a client that stops at `run_finished` lost it.
+- Root cause: the first `api/routes_runs.py` `stream()` merged `events.jsonl` with the `agent_call` lines of `audit.jsonl` by their `at` time; on Windows two writes in the same clock tick carry equal times, and the merge broke the tie by file, not by order of writing.
+- Fix: `agents/recorder.py` `audit_event()` also appends each `agent_call` to `events.jsonl` (inside the same lock) when the run has one; `stream()` reads `events.jsonl` alone, in file order.
+- Why this fix: one file written in order is the order; no timestamp comparison remains. Rejected: a sequence number across two files (two writers to keep in step).
+- Regression test: `test_events_stream_steps_and_agent_calls_then_ends` asserts the exact kinds in order; break-to-prove removes the mirror in `audit_event` (`results/22-run-api/raw/mutations.json`).
+- Prevention: progress has one append-only file per run (D76).
+
+## B-078: CLI tests stubbed the step modules in cli.py after the order moved to sequence.py
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module run API
+- Found by: full suite after `steps/sequence.py`
+- Symptom: `tests/steps/test_s3_risks.py::test_cli_run_runs_s3_and_fails_when_it_is_not_ok` and `tests/steps/test_s4_prioritise.py::test_cli_run_runs_s4_after_s3...` ran the real scanners and failed: their stubs no longer replaced anything.
+- Root cause: both tests patched `guardian.cli.s1_intake` and friends; `cli.cmd_run` now calls `sequence.run_all`, which imports the step modules itself.
+- Fix: the tests patch `sequence.<module>` and hand `sequence.workspace.new_run` a run under `tmp_path`.
+- Why this fix: patch where the name is looked up. Same class as B-053.
+- Regression test: the two tests themselves, passing with stubs and failing when `sequence.s3_risks` is not patched (a real scan of a tmp folder returns no snapshot).
+- Prevention: tests stub the module that calls, found by searching for the patched name after a move.
+
+## B-079: runs from before events.jsonl showed no counts
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: browser check of the Home and run pages on the stored goof runs (`results/23-frontend/screens/01-home.png`, first version)
+- Symptom: every finished older run read "no results yet" on Home, and its step ledger said "Recorded in run.json" with no numbers, although each step file holds them.
+- Root cause: `api/routes_runs.py` `summary()` took counts and summaries only from `step_finished` events; runs made before D76 have no `events.jsonl`, so `run.json` statuses were all it had.
+- Fix: `steps/sequence.py` `describe(step, result)` makes the counts and summary from a step result; `run_all` uses it for events and `summary()` uses it (`_described`, cached by file time) for any step without an event. An unreadable step file gives nothing rather than a guess.
+- Why this fix: one function for both paths, so an older run reads exactly as a new one would. Rejected: rewriting old runs (run folders are written once).
+- Regression test: `tests/api/test_routes_runs.py::test_run_without_events_file_reads_as_finished_from_run_json` (counts and summary of an empty s2, an invalid s8 file skipped); break-to-prove disables the fill and makes the invalid file raise.
+- Prevention: views read results through the same code that produced their events.
+
+## B-080: pages overflowed at 360px and the top bar filled short pages
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: browser check at a 360 CSS pixel viewport (`results/23-frontend/screens/14-mobile-overview.png`)
+- Symptom: at 360px the run page was cut off on the right (target, ledger text, nav); on a page shorter than the window the top bar took half the height.
+- Root cause: `frontend/src/pages/pages.module.css` `.page`, `.stack` and `.runHead` were grids with an implicit `auto` column, whose minimum is the content's minimum, so the line diagram's 69rem track widened the whole page; `components/Shell.module.css` `.frame` under 860px had `min-height: 100vh` and two implicit rows, which share the spare height.
+- Fix: `grid-template-columns: minmax(0, 1fr)` on those grids (the line scrolls inside its own box); `grid-template-rows: auto 1fr` on the narrow frame; nav icons hidden under 420px so the three labelled links fit.
+- Why this fix: the overflow belongs to the one wide element, which already scrolls.
+- Regression test: screenshots 14 and 15 at 360 CSS pixels (504px window at device scale 1.4, since headless windows are at least about 500px wide).
+- Prevention: grids that hold wide children set `minmax(0, 1fr)`; every page is checked at 360px.
+
+## B-081: preflight listed model sends when every agent cap was 0
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module run API
+- Found by: the goof run through the API with all agent caps at 0
+- Symptom: `GET /api/preflight` said findings would go to `api.groq.com` for a configuration that makes no agent call.
+- Root cause: `api/routes_runs.py` `preflight()` listed a send for every model role with a key, without looking at `triage_top_n`, `inspect_max` and `review_max`.
+- Fix: model sends are listed only when at least one of those caps is above 0.
+- Why this fix: preflight must say what will happen; over-stating a send is safe but wrong.
+- Regression test: `tests/api/test_routes_runs.py::test_preflight_lists_fetches_and_sends_without_fetching` (caps at 0: only the registry send); break-to-prove removes the check.
+- Prevention: preflight reads every setting that turns a send off.
+
+## B-082: a step recorded not_run showed "needs a look" on the run line
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: browser check of the goof run (`results/23-frontend/screens/02-overview.png`, first version)
+- Symptom: s6, recorded `not_run` while it waits for Gate A2, was drawn amber with "needs a look".
+- Root cause: `frontend/src/lib/flow.ts` `stepState()` mapped every status but ok and failed to `warn`.
+- Fix: `not_run` maps to a new `skipped` state, drawn idle and dashed with the words "not run".
+- Why this fix: not_run is a known, stated outcome, not a warning; inconclusive stays `warn`.
+- Regression test: `frontend/src/lib/flow.test.ts` ("opens A1 only once the run finished with plans": s6 not_run reads `skipped`).
+- Prevention: each step status has its own station state.
+
+## B-083: the inventory tree rendered every level inside closed disclosures
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: ponytail-review of the frontend diff
+- Symptom: opening the inventory page built the whole tree below every direct dependency at once. On a dependency graph where many packages share subtrees (goof: 987 components, 1,649 edges), a package reached by several branches was rendered once per branch, so the work grows with the number of paths, not components.
+- Root cause: `frontend/src/pages/Inventory.tsx` `Node` rendered its `Kids` inside `<details>` whether or not it was open; a closed `<details>` still mounts its children.
+- Fix: each node keeps its open state from `onToggle` and renders its children only while open; repeats on one branch still stop at "repeat".
+- Why this fix: only what the reader opens is built, a handful of levels at a time.
+- Regression test: none automated (no component test harness in phase 7); checked in the browser on goof (`results/23-frontend/screens/03-inventory.png`).
+- Prevention: disclosures render their contents lazily.
+
+## B-084: a step rerun after the run kept its old status in the run summary
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module run API
+- Found by: ponytail-review of the run API diff
+- Symptom: after `guardian step s6` stored a verdict for a run started through the API, `GET /api/runs/<id>` still showed s6 `not_run` with "waiting for Gate A2".
+- Root cause: `api/routes_runs.py` `summary()` let each `step_finished` event override run.json, and a later `guardian step s6` updates run.json and steps/s6.json but not events.jsonl.
+- Fix: where run.json and the last event disagree, run.json wins and the counts and summary come from the step file.
+- Why this fix: run.json is written by every way a step runs; events describe the run as it went.
+- Regression test: `tests/api/test_routes_runs.py::test_step_rerun_after_the_run_reads_from_run_json`; break-to-prove removes the check.
+- Prevention: a summary prefers the record every writer updates. Live pages of such a run still show the event history; the Gate B and s7 module, which runs s6 from the API, appends its events.
+
+## B-085: the plans list stopped at 120 plans without saying so
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: ponytail-review of the frontend diff
+- Symptom: a run with more than 120 plans in a view showed the first 120 and nothing about the rest.
+- Root cause: `frontend/src/pages/Plans.tsx` sliced the list for speed and gave no count.
+- Fix: a line under the list names how many are shown of how many, and how to reach the rest.
+- Why this fix: every number on screen is true; a hidden cut is a fake total.
+- Regression test: none automated; the vulnerability and ranked-finding tables already state their cut the same way.
+- Prevention: every capped list says it is capped.
+
+## B-086: two run API tests passed with their checks removed
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module run API
+- Found by: break-to-prove (`results/22-run-api/raw/mutations.json`)
+- Symptom: with `run.raw_path` replaced by a plain join, `test_evidence_raw_and_report_files` still passed; with the `STEP` check removed, `test_step_file_returned_as_stored` still passed; with the evidence id format check removed, the evidence test still passed.
+- Root cause: the raw test's `..%2Frun.json` pointed at a file the fixture never wrote, so a 404 came from "missing", not from the jail; a step name with a slash never reaches the route, and no other JSON file sat in `steps/`; the evidence id is only compared for equality with stored ids, so its format check in `api/routes_runs.py` `get_evidence()` changed nothing.
+- Fix: the raw test writes `run.json` one level above `raw/`; the step test plants `steps/notes.json` and expects 404 for `/steps/notes`; the evidence format check and its `EVIDENCE` pattern are removed.
+- Why this fix: a test must point at a file that exists for a jail to be what stops it; code with no effect is deleted, not kept untested.
+- Regression test: the two tests as tightened; 17 of 17 mutations caught.
+- Prevention: path checks are tested against a real file outside the allowed folder.

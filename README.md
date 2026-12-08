@@ -51,14 +51,39 @@ Components a plugin found but no Syft artifact covers are scanned by Grype a sec
 
 **Fix plans (s5, before the agents).** `steps/plans.json` holds one plan per vulnerable package: the lowest published fixed version, never below an installed one, that fixes every advisory with a fix (from the scanners' fixed versions; the sandbox rescan confirms it), the advisories with no fix, a flag when the major version changes, and the edits. npm plans change `package.json`: a direct dependency's version when its own installed copy is vulnerable (keeping `^` or `~`), and `overrides` for copies installed under other packages (`"$name"` when a direct dependency sets the version); versions compare in semver order, so a prerelease never stands in for its release. A plan stays manual, with its reason, when no fix is published, no single version fixes every advisory, the spec is not a plain registry version (git, tag, range, alias), the package type has no plugin edits in v1, or the finding is a secret (rotate it at the issuer; history is never rewritten). Each plan carries a `plan_hash` over its intent; plans are made by code and never read agent output.
 
-**Approval gates (A1, A2).** Plans change nothing until a named person approves them over HTTP. Start the local API with `uv run guardian ui` (127.0.0.1:8765 only; no login, so it never listens on other interfaces), then:
+**Web app.** `frontend/` is the browser app: start a run, watch each step's results arrive, read every finding with its path, score factors, evidence and AI opinion, and decide Gates A1 and A2. Build it once (Node 22.22 or later, as react-router requires; this installs only the app's own pinned packages, never an analysed repo's):
 
 ```
-GET  /runs/<id>/gates                         plans with plan_hash, conflicts, standing decisions, sets
-POST /runs/<id>/plans/<plan>/decision         {"plan_hash": "...", "decision": "approve|reject|defer|acknowledge", "name": "..."}
-POST /runs/<id>/sets                          build the set from the approved plans: edits, one relock, combined diff, set_hash
-GET  /runs/<id>/sets/<set>                    the set with its diff (lockfile included)
-POST /runs/<id>/sets/<set>/decision           {"set_hash": "...", "decision": "approve|reject", "name": "..."}
+cd frontend && npm ci && npm run build
+uv run guardian ui        # then open http://127.0.0.1:8765/
+```
+
+For frontend work, `npm run dev` serves it on 127.0.0.1:5173 with `/api` proxied to `guardian ui`. Without a build, `guardian ui` serves the API alone.
+
+**Approval gates (A1, A2).** Plans change nothing until a named person approves them over HTTP, from the web app or directly. Start the local API with `uv run guardian ui` (127.0.0.1:8765 only; no login, so it never listens on other interfaces), then:
+
+```
+GET  /api/runs/<id>/gates                     plans with plan_hash, conflicts, standing decisions, sets
+POST /api/runs/<id>/plans/<plan>/decision     {"plan_hash": "...", "decision": "approve|reject|defer|acknowledge", "name": "..."}
+POST /api/runs/<id>/sets                      build the set from the approved plans: edits, one relock, combined diff, set_hash
+GET  /api/runs/<id>/sets/<set>                the set with its diff (lockfile included)
+POST /api/runs/<id>/sets/<set>/decision       {"set_hash": "...", "decision": "approve|reject", "name": "..."}
+```
+
+**Run API.** The same server starts and reads runs. Runs execute one at a time in a background worker through the same step sequence as `guardian run`, and each run's progress is appended to `runs/<id>/events.jsonl`:
+
+```
+POST /api/runs                                {"target": "...", "consent_by": "...", "ref": "...", "base_ref": "..."}; 422 for a refused target
+GET  /api/runs                                every run, newest first: state (queued, running, finished, failed, interrupted, incomplete) and steps
+GET  /api/runs/<id>                           one run with each step's status, seconds, counts and summary (older runs: from the step files)
+GET  /api/runs/<id>/events                    server-sent events: step_started, step_finished, agent_call, run_finished
+GET  /api/runs/<id>/steps/<s1..s8|plans>      the stored steps/<step>.json as is
+GET  /api/runs/<id>/evidence/<E0001>          one evidence record
+GET  /api/runs/<id>/paths[?purl=...]         shortest dependency path to each vulnerable purl (or to one purl)
+GET  /api/runs/<id>/raw/<path>                a raw tool output file under raw/
+GET  /api/runs/<id>/report.html|report.json   the report
+GET  /api/preflight?target=...                what a run would fetch and send, from config; nothing is fetched
+GET  /api/settings                            providers and whether each key is present (never its value), models, tokens used today
 ```
 
 A1 is refused when the `plan_hash` differs from the stored plan, for anything but `acknowledge` on a manual plan, and for a plan that changes the same package as an approved one. A2 is refused when the `set_hash` differs (also when a stored set file was edited), when the set lockfile was not prepared (the npm relock runs only in the Docker sandbox, so without Docker no npm set can be approved), or when a plan in the set is no longer approved. Every decision is appended to `approvals.json` and to the hash-chained `audit.jsonl`; the latest decision per plan or set stands. Only `guardian/api/routes_approval.py` writes approvals (`tests/contract/test_only_http_approves.py`).

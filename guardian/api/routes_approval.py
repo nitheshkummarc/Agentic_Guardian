@@ -3,10 +3,10 @@
 import re
 import threading
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from guardian.core import audit, workspace
 from guardian.core.models import Approval, Decision, Plan, PlanSet, PlansResult
@@ -19,19 +19,22 @@ RUN_ID = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{4}")
 _LOCK = threading.Lock()
 
 
+def _named(v: str) -> str:
+    """Refuse a blank name: every approval and every consent carries who gave it."""
+    if not v.strip():
+        raise ValueError("a name is required")
+    return v.strip()
+
+
+# A person's name, stripped; blank refused.
+Name = Annotated[str, AfterValidator(_named)]
+
+
 class Body(BaseModel):
     """Common decision fields: unknown fields refused, a non-blank name required."""
 
     model_config = ConfigDict(extra="forbid")
-    name: str
-
-    @field_validator("name")
-    @classmethod
-    def _named(cls, v: str) -> str:
-        """Refuse a blank name: every approval carries who made it."""
-        if not v.strip():
-            raise ValueError("a name is required")
-        return v.strip()
+    name: Name
 
 
 class PlanDecision(Body):
@@ -48,7 +51,7 @@ class SetDecision(Body):
     decision: Literal["approve", "reject"]
 
 
-def _run(request: Request, run_id: str) -> Run:
+def run_or_404(request: Request, run_id: str) -> Run:
     """Return the run, 404 for a malformed or unknown id (no path from the URL reaches the disk)."""
     if not RUN_ID.fullmatch(run_id):
         raise HTTPException(404, "no such run")
@@ -88,7 +91,7 @@ def _record(
 @router.get("/runs/{run_id}/gates")
 def gates(run_id: str, request: Request) -> dict[str, Any]:
     """Return plans, conflicts, standing decisions and sets: what A1 and A2 show."""
-    run = _run(request, run_id)
+    run = run_or_404(request, run_id)
     plans = _plans(run)
     now = gate_a.standing(gate_a.read_approvals(run))
     sets_root = run.raw_path(gate_a.SETS)
@@ -104,7 +107,7 @@ def gates(run_id: str, request: Request) -> dict[str, Any]:
 @router.post("/runs/{run_id}/plans/{plan_id}/decision")
 def decide_plan(run_id: str, plan_id: str, body: PlanDecision, request: Request) -> dict[str, Any]:
     """A1: record a decision on one plan; refused for a changed hash, a manual approve or a conflict."""
-    run = _run(request, run_id)
+    run = run_or_404(request, run_id)
     with _LOCK:
         plans = _plans(run)
         plan = next((p for p in plans if p.id == plan_id), None)
@@ -128,7 +131,7 @@ def decide_plan(run_id: str, plan_id: str, body: PlanDecision, request: Request)
 @router.post("/runs/{run_id}/sets")
 def make_set(run_id: str, request: Request) -> dict[str, Any]:
     """Build the A2 set from the A1-approved plans (not an approval); its status says if A2 may approve it."""
-    run = _run(request, run_id)
+    run = run_or_404(request, run_id)
     with _LOCK:
         try:
             s = gate_a.build_set(run, request.app.state.cfg, request.app.state.registry)
@@ -140,14 +143,14 @@ def make_set(run_id: str, request: Request) -> dict[str, Any]:
 @router.get("/runs/{run_id}/sets/{set_id}")
 def get_set(run_id: str, set_id: str, request: Request) -> dict[str, Any]:
     """Return one set with its combined diff (lockfile included) and set_hash."""
-    run = _run(request, run_id)
+    run = run_or_404(request, run_id)
     return _set_view(run, _set(run, set_id))
 
 
 @router.post("/runs/{run_id}/sets/{set_id}/decision")
 def decide_set(run_id: str, set_id: str, body: SetDecision, request: Request) -> dict[str, Any]:
     """A2: record a decision on a set; refused for a changed set, an unprepared lockfile or a withdrawn A1."""
-    run = _run(request, run_id)
+    run = run_or_404(request, run_id)
     with _LOCK:
         s = _set(run, set_id)
         if body.set_hash != s.set_hash or gate_a.stored_hash(run, s) != s.set_hash:

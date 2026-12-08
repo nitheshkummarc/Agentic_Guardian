@@ -4,7 +4,6 @@ import json
 import re
 import tomllib
 from pathlib import Path, PurePath
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -535,10 +534,12 @@ def test_scanner_error_with_output_is_failed(setup: dict[str, Any]) -> None:
     assert osv.status == "failed" and osv.evidence is not None and res.status == "inconclusive"
 
 
-def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """guardian run calls s3 after s2 and exits 1 when s3 is not ok."""
     from guardian import cli
+    from guardian.core import workspace
     from guardian.core.models import Consent, PlansResult, S1Result, S6Result, Source
+    from guardian.steps import sequence
 
     s1 = S1Result(
         status="ok",
@@ -546,33 +547,44 @@ def test_cli_run_runs_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyP
         consent=Consent(by="T", target="x", at="2026-11-27T00:00:00Z"),
         snapshot=None,
     )
-    run = SimpleNamespace(id="r1", root=Path("r1"))
+    run = workspace.new_run(tmp_path / "runs")
+    monkeypatch.setattr(sequence.workspace, "new_run", lambda runs_dir: run)
     called: list[object] = []
-    monkeypatch.setattr(cli.s1_intake, "intake", lambda *a, **k: (run, s1))
-    monkeypatch.setattr(cli.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
+    monkeypatch.setattr(sequence.s1_intake, "intake", lambda *a, **k: (run, s1))
+    monkeypatch.setattr(sequence.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
     reg = object()
-    monkeypatch.setattr(cli.plugins, "discover", lambda **k: reg)
+    monkeypatch.setattr(sequence.plugins, "discover", lambda **k: reg)
     monkeypatch.setattr(
-        cli.s3_risks,
+        sequence.s3_risks,
         "risks",
         lambda run, cfg, registry: (called.append((run, registry)), S3Result(status="inconclusive"))[1],
     )
-    monkeypatch.setattr(cli.s4_prioritise, "prioritise", lambda run, cfg, registry: S4Result(status="ok"))
-    monkeypatch.setattr(cli.s8_report, "report", lambda r: S8Result(status="ok", files=["report.html"]))
-    monkeypatch.setattr(cli.s5_investigate, "default_model", lambda cfg, role="", replay=None: (None, "x"))
     monkeypatch.setattr(
-        cli.s5_plans,
+        sequence.s4_prioritise, "prioritise", lambda run, cfg, registry: S4Result(status="ok")
+    )
+    monkeypatch.setattr(sequence.s8_report, "report", lambda r: S8Result(status="ok", files=["report.html"]))
+    monkeypatch.setattr(
+        sequence.s5_investigate, "default_model", lambda cfg, role="", replay=None: (None, "x")
+    )
+    monkeypatch.setattr(
+        sequence.s5_plans,
         "plans",
         lambda run, cfg, reg: PlansResult(status="ok", counts={"secret": 0, "major": 0}),
     )
-    monkeypatch.setattr(cli.s6_sandbox, "not_run", lambda run, why: S6Result(status="not_run", notes=[why]))
     monkeypatch.setattr(
-        cli.s5_investigate,
+        sequence.s6_sandbox, "not_run", lambda run, why: S6Result(status="not_run", notes=[why])
+    )
+    monkeypatch.setattr(
+        sequence.s5_investigate,
         "investigate",
         lambda *a: S5Result(status="not_run", provider=None, model=None, worst_case=0),
     )
-    monkeypatch.setattr(cli.config, "load", lambda path: {"plugins": {"enabled": ["*"], "disabled": []}})
-    assert cli.main(["run", "x", "--consent-by", "T"]) == 1
+    monkeypatch.setattr(
+        cli.config,
+        "load",
+        lambda path: {"plugins": {"enabled": ["*"], "disabled": []}, "sources": {"allow": []}},
+    )
+    assert cli.main(["run", str(tmp_path), "--consent-by", "T"]) == 1
     assert called == [(run, reg)]  # s3 gets the loaded plugins
 
 

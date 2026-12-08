@@ -4,18 +4,10 @@ import argparse
 import shutil
 import sys
 from pathlib import Path
+from typing import Any
 
 from guardian.core import binaries, config, plugins, proc, sandbox, workspace
-from guardian.steps import (
-    s1_intake,
-    s2_inventory,
-    s3_risks,
-    s4_prioritise,
-    s5_investigate,
-    s5_plans,
-    s6_sandbox,
-    s8_report,
-)
+from guardian.steps import s6_sandbox, s8_report, sequence
 
 
 def doctor_checks() -> list[sandbox.Check]:
@@ -49,49 +41,21 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    """Run the pipeline steps built so far on the target; print where the run folder is."""
+    """Run every step on the target, printing one line per step as it finishes; 0 when s1 to s4 are ok."""
+
+    def show(e: dict[str, Any]) -> None:
+        """Print a finished step's summary and notes."""
+        if e["event"] == "step_finished":
+            print(f"  {e['step']} {e['status']}: {e['summary']}")
+            for note in e["notes"]:
+                print(f"    note: {note}")
+
     cfg = config.load(args.config)
-    run, res = s1_intake.intake(
-        args.target, consent_by=args.consent_by, cfg=cfg, ref=args.ref, base_ref=args.base_ref
+    run, statuses = sequence.run_all(
+        args.target, consent_by=args.consent_by, cfg=cfg, ref=args.ref, base_ref=args.base_ref, emit=show
     )
-    commit = res.snapshot.commit if res.snapshot else None
-    print(f"run {run.id}: s1 {res.status}, {len(res.manifests)} manifests routed, commit {commit}")
-    reg = plugins.discover(enabled=cfg["plugins"]["enabled"], disabled=cfg["plugins"]["disabled"])
-    inv = s2_inventory.inventory(run, cfg, reg)
-    print(
-        f"  s2 {inv.status}: {len(inv.components)} components, {len(inv.edges)} edges, {len(inv.gaps)} gaps"
-    )
-    vul = s3_risks.risks(run, cfg, registry=reg)
-    snapshot = vul.db.snapshot if vul.db else None
-    print(
-        f"  s3 {vul.status}: {len(vul.vulns)} vulnerabilities, {vul.counts.get('advisories', 0)} advisories,"
-        f" {len(vul.secrets)} secrets, {len(vul.signals)} signals, database snapshot {snapshot}"
-    )
-    pri = s4_prioritise.prioritise(run, cfg, registry=reg)
-    bands = ", ".join(f"{pri.counts.get(f'band_{b}', 0)} {b}" for b in (*s4_prioritise.BANDS, "info"))
-    print(f"  s4 {pri.status}: {len(pri.priorities)} scored ({bands}), {pri.counts.get('kev', 0)} in KEV")
-    # Plans before the agents: the Upgrade Reviewer reads them; plans never read agent output (R8, D74).
-    pl = s5_plans.plans(run, cfg, reg)
-    print(
-        f"  plans {pl.status}: {pl.counts.get('actionable', 0)} actionable,"
-        f" {pl.counts.get('manual', 0)} manual ({pl.counts['secret']} secrets), {pl.counts['major']} major"
-    )
-    model, why_not = s5_investigate.default_model(cfg)
-    inv5 = s5_investigate.investigate(run, cfg, reg, model, why_not, s5_investigate.role_models(cfg))
-    print(
-        f"  s5 {inv5.status}: {len(inv5.opinions)} AI opinions, {len(inv5.inspections)} inspections,"
-        f" {len(inv5.reviews)} plan reviews, {inv5.counts.get('calls', 0)} agent calls"
-    )
-    why = "waiting for Gate A2: no set approved yet" + (
-        "; Docker not installed" if sandbox.find_docker() is None else ""
-    )
-    s6 = s6_sandbox.not_run(run, why)
-    print(f"  s6 {s6.status}: {why}")
-    rep = s8_report.report(run)
-    print(f"  s8 {rep.status}: {', '.join(str(run.root / f) for f in rep.files)}")
-    for note in res.notes + inv.notes + vul.notes + pri.notes + inv5.notes + pl.notes:
-        print(f"  note: {note}")
-    return 0 if res.status == inv.status == vul.status == pri.status == "ok" else 1
+    print(f"run {run.id}: {run.root}")
+    return 0 if all(statuses.get(s) == "ok" for s in ("s1", "s2", "s3", "s4")) else 1
 
 
 def cmd_step(args: argparse.Namespace) -> int:
@@ -110,13 +74,18 @@ def cmd_step(args: argparse.Namespace) -> int:
 
 
 def cmd_ui(args: argparse.Namespace) -> int:
-    """Serve the approval API for runs/ on 127.0.0.1 until stopped."""
+    """Serve the API for runs/ and the built frontend on 127.0.0.1 until stopped."""
     import uvicorn
 
-    from guardian.api.app import create_app
+    from guardian.api.app import FRONTEND, create_app
 
+    built = (FRONTEND / "index.html").is_file()
+    if not built:
+        print("frontend not built: run npm ci and npm run build in frontend/; serving the API only")
+    app = create_app(cfg=config.load(args.config), frontend=FRONTEND if built else None)
+    print(f"open http://127.0.0.1:{args.port}/")
     # Loopback only: the API records approvals and has no login.
-    uvicorn.run(create_app(cfg=config.load(args.config)), host="127.0.0.1", port=args.port, log_level="info")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
     return 0
 
 
@@ -142,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     step.add_argument("--set", required=True, help="set id approved at A2, e.g. A0001")
     step.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")
     step.set_defaults(func=cmd_step)
-    ui = sub.add_parser("ui", help="serve the approval API (Gates A1, A2) on 127.0.0.1")
+    ui = sub.add_parser("ui", help="serve the web app and its API on 127.0.0.1")
     ui.add_argument("--port", type=int, default=8765, help="local port (default 8765)")
     ui.add_argument("--config", type=Path, help="user config overriding config/guardian.toml")
     ui.set_defaults(func=cmd_ui)

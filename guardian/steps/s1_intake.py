@@ -41,8 +41,9 @@ def intake(
     registry: plugins.Registry | None = None,
     ref: str | None = None,
     base_ref: str | None = None,
+    run: workspace.Run | None = None,
 ) -> tuple[workspace.Run, S1Result]:
-    """Run s1 and write steps/s1.json and run.json; return the run and its result."""
+    """Run s1 into run (a new run when None) and write steps/s1.json and run.json; return both."""
     kind = classify(target, cfg["sources"]["allow"])
     consent = safety.consent(consent_by, target)
     reg = (
@@ -50,7 +51,7 @@ def intake(
         if registry is not None
         else plugins.discover(enabled=cfg["plugins"]["enabled"], disabled=cfg["plugins"]["disabled"])
     )
-    run = workspace.new_run(runs_dir)
+    run = run if run is not None else workspace.new_run(runs_dir)
     audit.append(run.root / "audit.jsonl", {"event": "consent", **json.loads(consent.model_dump_json())})
     source = Source(kind=kind, location=target, ref=ref, base_ref=base_ref)
     res = S1Result(

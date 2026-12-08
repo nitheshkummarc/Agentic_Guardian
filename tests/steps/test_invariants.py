@@ -200,7 +200,9 @@ def test_gate_a_invariants(runs: dict[str, Path], name: str) -> None:
     if not (root / "steps" / "plans.json").is_file():
         pytest.skip("no cached database snapshot: s3 and plans did not run")
     plans = PlansResult.model_validate_json((root / "steps" / "plans.json").read_text(encoding="utf-8")).plans
-    c = TestClient(create_app(root.parent, config.load(), plugins.discover()), base_url="http://127.0.0.1")
+    c = TestClient(
+        create_app(root.parent, config.load(), plugins.discover()), base_url="http://127.0.0.1/api"
+    )
     for p in plans:
         url = f"/runs/{root.name}/plans/{p.id}/decision"
         stale = {"plan_hash": "0" * 64, "decision": "approve", "name": "Tester"}

@@ -42,9 +42,11 @@ def record(run: Run, finding: str, name: str, doc: dict[str, Any]) -> str:
 
 
 def audit_event(run: Run, event: dict[str, Any]) -> None:
-    """Append one event to the run's hash-chained audit.jsonl."""
+    """Append one event to audit.jsonl; an agent_call also goes to events.jsonl when the run keeps one."""
     with LOCK:
         audit.append(run.root / "audit.jsonl", event)
+        if event.get("event") == "agent_call" and (run.root / workspace.EVENTS).is_file():
+            workspace.append_event(run, event)
 
 
 class Replay:

@@ -23,6 +23,9 @@ Workspace paths (D54) and the run folder runs/<id>/ with atomic step files and w
 | `Run.raw_path(name) -> Path` | Return raw/<name>, refusing names that leave raw/. | done |
 | `new_run(runs_dir) -> Run` | Create runs/<YYYYMMDDTHHMMSSZ-xxxx>/ with steps/ and raw/ and return it. | done |
 | `open_run(runs_dir, run_id) -> Run` | Return the existing run run_id; FileNotFoundError if absent. | done |
+| `EVENTS` | `events.jsonl`: progress events of a run started through steps/sequence.py. | done |
+| `append_event(run, event) -> dict` | Append event with its time to events.jsonl and return it as written. | done |
+| `read_events(root) -> list[dict]` | Return every event in root/events.jsonl; [] when the run has none (a run older than the file). | done |
 
 ## guardian/core/models.py
 
@@ -234,7 +237,7 @@ s1 intake: check the target, record consent, snapshot it, route every manifest t
 |---|---|---|
 | `MAX_FILES` | File cap for the walk (50,000) | done |
 | `classify(target, allowed_hosts) -> SourceKind` | Return git, zip or folder for target; refuse a disallowed URL or a missing path before any fetch. | done |
-| `intake(target, consent_by, cfg, runs_dir, registry, ref, base_ref) -> tuple[workspace.Run, S1Result]` | Run s1 and write steps/s1.json and run.json; return the run and its result. | done |
+| `intake(target, consent_by, cfg, runs_dir, registry, ref, base_ref, run) -> tuple[workspace.Run, S1Result]` | Run s1 into run (a new run when None) and write steps/s1.json and run.json; return both. | done |
 | `_snapshot(kind, target, run, cfg, ref) -> Snapshot` | Unpack a zip or clone or copy the target into runs/<id>/src/. | done |
 | `_base(run, base_ref, res) -> Snapshot \| None` | Check out base_ref from the local snapshot into base/; record why when it cannot. | done |
 | `_route(src, reg, res) -> None` | Walk src (not .git) and route each file; conflicts and the file cap are recorded. | done |
@@ -597,9 +600,10 @@ Command line entry point: guardian run, step, doctor and ui (more commands arriv
 |---|---|---|
 | `doctor_checks() -> list[sandbox.Check]` | Run every environment check: Python, git, pinned scanner binaries, then Docker and pinned images. | done |
 | `cmd_doctor(_) -> int` | Print one line per check and return 1 if any failed. | done |
-| `cmd_run(args) -> int` | Run the pipeline steps built so far on the target (s1 to s5, plans, s6 not_run until A2, s8); print where the run folder is. | done |
+| `cmd_run(args) -> int` | Run every step on the target, printing one line per step as it finishes; 0 when s1 to s4 are ok. | done |
+| `cmd_run.show(e)` | Print a finished step's summary and notes. | done |
 | `cmd_step(args) -> int` | Run s6 on an A2-approved set of an existing run, then refresh the report; exit 0 only for VERIFIED. | done |
-| `cmd_ui(args) -> int` | Serve the approval API for runs/ on 127.0.0.1 until stopped. | done |
+| `cmd_ui(args) -> int` | Serve the API for runs/ and the built frontend on 127.0.0.1 until stopped. | done |
 | `main(argv) -> int` | Parse argv and run the chosen command. | done |
 
 ## tests/fixtures/plugins/toyeco/__init__.py (test infrastructure)
@@ -900,7 +904,7 @@ Agent call records under raw/agents/, the replay cache (R12) and one audit event
 |---|---|---|
 | `request_hash(provider, model, messages, **extra) -> str` | SHA-256 over provider, model, messages (boundary blanked), settings: replay key, prompt hash. | done |
 | `record(run, finding, name, doc) -> str` | Write raw/agents/<finding>/<name>.json once (then <name>-2, ...); return its path in raw/. | done |
-| `audit_event(run, event)` | Append one event to the run's hash-chained audit.jsonl. | done |
+| `audit_event(run, event)` | Append one event to audit.jsonl; an agent_call also goes to events.jsonl when the run keeps one. | done |
 | `Replay` | Model wrapper: a request seen before returns the stored answer; otherwise ask inner and store it. | done |
 
 ## guardian/agents/harness.py
@@ -1085,16 +1089,19 @@ Gate A support: plan conflicts, standing decisions and the A2 set (edits, one re
 
 ## guardian/api/__init__.py
 
-HTTP API: Gate A approval routes (phase 5); run routes come in phase 7.
+HTTP API under /api: Gate A approval routes (phase 5) and run routes (phase 7).
 
 ## guardian/api/app.py
 
-FastAPI app for local use: the Gate A routes, bound to one runs folder, config and plugin registry.
+Local FastAPI app: run and Gate A routes under /api, and the built frontend at every other path.
 
 | Name | Purpose | Status |
 |---|---|---|
 | `LOCAL_HOSTS` | Host header allow-list (DNS rebinding): 127.0.0.1 and localhost only. | done |
-| `create_app(runs_dir, cfg, registry) -> FastAPI` | Return the app serving runs_dir; config and plugins load from the defaults when not given. | done |
+| `FRONTEND` | `frontend/dist`: npm run build output, served by guardian ui. | done |
+| `create_app(runs_dir, cfg, registry, runner, frontend) -> FastAPI` | Return the app serving runs_dir, and frontend when given; config and plugins default when not given. | done |
+| `_serve_frontend(app, dist)` | Serve files from dist; any other path outside /api gets index.html so the router can handle it. | done |
+| `_serve_frontend.page(path)` | Return the built file at path, else index.html; unknown /api paths stay 404. | done |
 
 ## guardian/api/routes_approval.py
 
@@ -1104,10 +1111,10 @@ Gate A1 and A2 routes: the only code that records an approval (design rule 6), e
 |---|---|---|
 | `RUN_ID`, `_LOCK` | Run id format; one writer at a time (sync routes run in a thread pool). | done |
 | `Body` | Common decision fields: unknown fields refused, a non-blank name required. | done |
-| `Body._named(v) -> str` | Refuse a blank name: every approval carries who made it. | done |
+| `_named(v) -> str`, `Name` | Refuse a blank name: every approval and every consent carries who gave it; `Name` is the stripped, non-blank field type. | done |
 | `PlanDecision` | A1: decide one plan by the plan_hash the reviewer saw. | done |
 | `SetDecision` | A2: decide one set by the set_hash the reviewer saw. | done |
-| `_run(request, run_id) -> Run` | Return the run, 404 for a malformed or unknown id (no path from the URL reaches the disk). | done |
+| `run_or_404(request, run_id) -> Run` | Return the run, 404 for a malformed or unknown id (no path from the URL reaches the disk). | done |
 | `_plans(run) -> list[Plan]` | Return steps/plans.json plans; 409 when the plan step has not run. | done |
 | `_record(run, gate, target, digest, decision, by) -> Approval` | Append the decision to approvals.json and the audit chain. | done |
 | `gates(run_id, request)` GET `/runs/{id}/gates` | Return plans, conflicts, standing decisions and sets: what A1 and A2 show. | done |
@@ -1117,6 +1124,47 @@ Gate A1 and A2 routes: the only code that records an approval (design rule 6), e
 | `decide_set(...)` POST `/runs/{id}/sets/{sid}/decision` | A2: record a decision on a set; refused for a changed set, an unprepared lockfile or a withdrawn A1. | done |
 | `_set(run, set_id) -> PlanSet` | Return the set, 404 for a malformed or unknown id. | done |
 | `_set_view(run, s) -> dict` | Return the set record with its patch text. | done |
+
+## guardian/api/routes_runs.py
+
+Run routes: start a run in the worker; read runs, step files, events (SSE), evidence, raw and reports.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `router`, `STEP`, `POLL_S` | Run router; step names served; seconds between events.jsonl reads. | done |
+| `RunRequest` | POST /runs body: what to analyse and who consents; unknown fields refused. | done |
+| `_worker(request, run, body)` | Run every step on run; the runner records its own failure events, active marks it live meanwhile. | done |
+| `start_run(body, request)` POST `/runs` | Check the target (no fetch), make the run folder and queue it; 422 for a refused target. | done |
+| `_meta(root) -> RunMeta | None` | Return run.json, None before s1 writes it. | done |
+| `state_of(run_id, events, meta, active) -> str` | Return queued, running, finished, failed, interrupted (no live worker, no end) or incomplete. | done |
+| `summary(root, active) -> dict` | Return one run's id, target, times, state, and per-step status, counts and summary. | done |
+| `_DESCRIBED`, `_described(root, step) -> dict` | Return counts and summary from steps/<step>.json for a step with no event (cached by file time); {} if unreadable. | done |
+| `list_runs(request)` GET `/runs` | Return every run under runs/, newest first. | done |
+| `get_run(run_id, request)` GET `/runs/{id}` | Return one run's summary; 404 for an unknown or malformed id. | done |
+| `get_step(run_id, step, request)` GET `/runs/{id}/steps/{step}` | Return steps/<step>.json as stored; 404 before the step has written it. | done |
+| `_sse(event) -> str` | Format one event as a server-sent event block. | done |
+| `stream(root, active, poll_s) -> Iterator[str]` | Yield events.jsonl events in file order until run_finished; older runs replay run.json. | done |
+| `events(run_id, request)` GET `/runs/{id}/events` | Stream the run's events as text/event-stream, from the first, closing after run_finished. | done |
+| `get_paths(run_id, request, purl)` GET `/runs/{id}/paths` | Return the shortest dependency path (core/report.py paths) to purl, else to each purl s3 names. | done |
+| `get_evidence(run_id, eid, request)` GET `/runs/{id}/evidence/{eid}` | Return one evidence.jsonl record; 404 for an unknown id. | done |
+| `get_raw(run_id, name, request)` GET `/runs/{id}/raw/{path}` | Return one file under raw/ (tool output as written once); 404 outside raw/ or missing. | done |
+| `get_report(run_id, ext, request)` GET `/runs/{id}/report.{html,json}` | Return report.html or report.json; 404 before s8 has written it. | done |
+| `_model_roles(agents) -> list[dict]` | Return each agent role's configured provider and model; the fallback only when its model is set. | done |
+| `tokens_today(runs_dir, today) -> list[dict]` | Sum agent calls and tokens per provider and model over today's (UTC) runs from their steps/s5.json. | done |
+| `settings(request)` GET `/settings` | Return providers with key presence (never a value), models, tokens used today, PR and Docker. | done |
+| `preflight(target, request)` GET `/preflight` | Return what a run on target would fetch and send, from config alone; nothing is fetched here. | done |
+
+## guardian/steps/sequence.py
+
+Step order of one run (s1 to s8, plans before s5) with progress events in runs/<id>/events.jsonl.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `STEPS`, `MODELS`, `Emit`, `Work` | Step order; result model per step file; event callback type; one step's work returning status, counts, summary, notes. | done |
+| `run_all(target, consent_by, cfg, ref, base_ref, runs_dir, run, emit) -> tuple[Run, dict]` | Run every step on target and return the run and each step's status; a raising step skips to s8. | done |
+| `run_all.send(event)` | Write event to the run and pass it to emit. | done |
+| `run_all.s1() ... s8()`, `run_all.plans()` | One step's call with its counts and one-line summary (s6 waits for Gate A2; s8 always runs). | done |
+| `describe(step, r) -> tuple[dict, str]` | Return a step result's headline counts and one-line summary, for events and older runs alike. | done |
 
 ## guardian/packages/npm/sandbox.py
 

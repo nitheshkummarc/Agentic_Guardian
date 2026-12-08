@@ -473,12 +473,15 @@ def test_counts_match_the_priorities(tmp_path: Path) -> None:
     )
 
 
-def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """guardian run calls s4 after s3, then s8, and exits 1 when s4 is not ok."""
-    from types import SimpleNamespace
 
     from guardian import cli
+    from guardian.core import workspace
     from guardian.core.models import Consent, PlansResult, S1Result, S6Result, Source
+    from guardian.steps import sequence
 
     s1 = S1Result(
         status="ok",
@@ -486,17 +489,18 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
         consent=Consent(by="T", target="x", at="2026-11-27T00:00:00Z"),
         snapshot=None,
     )
-    run = SimpleNamespace(id="r1", root=Path("r1"))
+    run = workspace.new_run(tmp_path / "runs")
+    monkeypatch.setattr(sequence.workspace, "new_run", lambda runs_dir: run)
     order: list[str] = []
-    monkeypatch.setattr(cli.s1_intake, "intake", lambda *a, **k: (run, s1))
-    monkeypatch.setattr(cli.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
+    monkeypatch.setattr(sequence.s1_intake, "intake", lambda *a, **k: (run, s1))
+    monkeypatch.setattr(sequence.s2_inventory, "inventory", lambda *a, **k: S2Result(status="ok"))
     reg = object()
-    monkeypatch.setattr(cli.plugins, "discover", lambda **k: reg)
+    monkeypatch.setattr(sequence.plugins, "discover", lambda **k: reg)
     monkeypatch.setattr(
-        cli.s3_risks, "risks", lambda r, cfg, registry: (order.append("s3"), S3Result(status="ok"))[1]
+        sequence.s3_risks, "risks", lambda r, cfg, registry: (order.append("s3"), S3Result(status="ok"))[1]
     )
     monkeypatch.setattr(
-        cli.s4_prioritise,
+        sequence.s4_prioritise,
         "prioritise",
         lambda r, cfg, registry: (
             order.append("s4" if r is run and registry is reg else "other"),
@@ -504,26 +508,34 @@ def test_cli_run_runs_s4_after_s3_and_fails_when_it_is_not_ok(monkeypatch: pytes
         )[1],
     )
     monkeypatch.setattr(
-        cli.s8_report,
+        sequence.s8_report,
         "report",
         lambda r: (order.append("s8"), S8Result(status="ok", files=["report.html"]))[1],
     )
-    monkeypatch.setattr(cli.s5_investigate, "default_model", lambda cfg, role="", replay=None: (None, "x"))
     monkeypatch.setattr(
-        cli.s5_plans,
+        sequence.s5_investigate, "default_model", lambda cfg, role="", replay=None: (None, "x")
+    )
+    monkeypatch.setattr(
+        sequence.s5_plans,
         "plans",
         lambda run, cfg, reg: PlansResult(status="ok", counts={"secret": 0, "major": 0}),
     )
-    monkeypatch.setattr(cli.s6_sandbox, "not_run", lambda run, why: S6Result(status="not_run", notes=[why]))
     monkeypatch.setattr(
-        cli.s5_investigate,
+        sequence.s6_sandbox, "not_run", lambda run, why: S6Result(status="not_run", notes=[why])
+    )
+    monkeypatch.setattr(
+        sequence.s5_investigate,
         "investigate",
         lambda *a: (order.append("s5"), S5Result(status="not_run", provider=None, model=None, worst_case=0))[
             1
         ],
     )
-    monkeypatch.setattr(cli.config, "load", lambda path: {"plugins": {"enabled": ["*"], "disabled": []}})
-    assert cli.main(["run", "x", "--consent-by", "T"]) == 1
+    monkeypatch.setattr(
+        cli.config,
+        "load",
+        lambda path: {"plugins": {"enabled": ["*"], "disabled": []}, "sources": {"allow": []}},
+    )
+    assert cli.main(["run", str(tmp_path), "--consent-by", "T"]) == 1
     assert order == ["s3", "s4", "s5", "s8"]  # s8 always runs, even after an s4 that is not ok
 
 

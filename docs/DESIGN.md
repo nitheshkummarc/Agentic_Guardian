@@ -1,11 +1,19 @@
-# Supply Guardian: design v3.17
+# Supply Guardian: design v3.18
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
 
-- **Status:** phases 0 to 5 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset; phase 5 live s6 not_run until Docker is installed); phase 6 in progress (Python plugin and more agents built; hold-out evals of the full roster pending); progress per phase in `docs/verification/`.
+- **Status:** phases 0 to 5 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset; phase 5 live s6 not_run until Docker is installed); phase 6 in progress (Python plugin and more agents built; hold-out evals of the full roster pending); phase 7 in progress (run API, product frontend); progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
+
+## What changed from v3.17
+
+| Change | Section |
+|---|---|
+| One step sequence (`steps/sequence.py`) serves `guardian run` and the run API; a step that raises is recorded failed, the steps after it `not_run`, and s8 still runs | 4, 5 |
+| Run API under `/api` (`api/routes_runs.py`): start a run in a one-at-a-time background worker, read runs, stored step files, evidence, raw files and reports; progress in `runs/<id>/events.jsonl`, streamed as server-sent events (D76) | 5, 8, 13 |
+| Product frontend in the top-level `frontend/` folder (Vite, React, TypeScript, react-router; own design tokens, no UI kit), built once and served by FastAPI; replaces `guardian/ui/` (owner, D77) | 5, 13 |
 
 ## What changed from v3.16
 
@@ -479,7 +487,8 @@ supply-guardian/
 │   │   ├── gitops.py           # snapshot clone (full history optional), scan clones (no-checkout, sparse), diff, apply, branch
 │   │   ├── sandbox.py          # hardened docker run (section 9)
 │   │   └── llm.py              # model client: timeouts, key rotation, tool loop, JSON schema
-│   ├── steps/                  # s1_intake.py ... s5_plans.py, gate_a.py (A1/A2 support), s6_sandbox.py, s7_pr.py, s8_report.py
+│   ├── steps/                  # s1_intake.py ... s5_plans.py, gate_a.py (A1/A2 support), s6_sandbox.py, s7_pr.py, s8_report.py,
+│   │                           # sequence.py (step order for the CLI and the run API, events.jsonl)
 │   ├── rules/                  # docker.py, ci.py, files.py, rules.toml, secret_severity.toml
 │   ├── agents/
 │   │   ├── orchestrator.py     # plain code: eligibility, order, rebuttal round (not an LLM)
@@ -510,8 +519,9 @@ supply-guardian/
 │   │   │   ├── knowledge.md    # short npm facts and pitfalls for agent prompts
 │   │   │   └── data/popular.txt
 │   │   └── python/             # same file names; v1 plans for pinned requirements only
-│   ├── api/                    # app.py, routes_runs.py, routes_approval.py (only approval path: A1, A2, B)
-│   └── ui/                     # index.html, app.js, pages/s1..s8 (built last)
+│   └── api/                    # app.py (under /api), routes_runs.py, routes_approval.py (only approval path: A1, A2, B)
+├── frontend/                   # the product UI (D77): Vite + React + TypeScript; src/, PRODUCT.md, DESIGN.md (visual system);
+│                               # package-lock.json committed; dist/ built by `npm ci && npm run build`, served by `guardian ui`
 ├── tests/                      # core/, steps/, contract/, agents/ (harness + eval), packages/<name>/, fixtures/
 ├── docs/                       # DESIGN.md, REVIEW_DECISIONS.md, CHANGELOG.md, ADDING_A_PACKAGE_TYPE.md, SAFETY.md, PHASES.md,
 │                               # CODEMAP.md (every file and function), BUGS.md (every bug found and fixed), verification/ (per-phase check records)
@@ -713,7 +723,7 @@ The rule tests prove the guardrails hold. The evaluation harness (`tests/agents/
 
 ```
 runs/<id>/
-├── run.json  src/  base/  steps/s1..s8.json  steps/plans.json  report.html  report.json
+├── run.json  src/  base/  steps/s1..s8.json  steps/plans.json  report.html  report.json  events.jsonl (progress, D76)
 ├── raw/  syft.json sbom.cdx.json osv.json grype.json gitleaks.json (allow-listed fields)
 │         db_versions.json (snapshot id + hash)  intel/ (kev, epss)  agents/  plans/  sets/  sandbox/*.log  rescan/  fetched/
 ├── evidence.jsonl   approvals.json   audit.jsonl   work/
@@ -1109,6 +1119,8 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D73 | Upgrade Reviewer budget | `[agents] review_max = 5`; actionable plans ranked majors first, then highest finding score; the unreviewed count is a note (owner, 2026-12-07) | One review per plan, uncapped; reviews only for majors | Bounded worst case; majors break apps most often | Minor and patch upgrades past the cap get no AI opinion | Quotas allow more calls |
 | D74 | Where reviews live | The plans step runs before the agent stage; reviews are stored in `steps/s5.json` keyed by plan id and shown in the report the A1 reviewer reads; plan and approval code never read them (owner, 2026-12-07; the approval API stays outside R8's readers) | Reviews in `plans.json`; a separate review step after A1 | Plans stay code-only and hash-stable (R8); the reviewer sees the exact plan a human approves | s5 depends on the plans step having run | A plan ever needs to change after review |
 | D75 | Inspector base version | The `--base-ref` lockfile's version when given and different, else the highest published version below (registry metadata, `version_key` order), else "no base version" (owner, 2026-12-07) | Always the previous release; no diff | The base ref is what the team ran before; the previous release shows what one update added | A yanked or skipped release can make the diff larger than the change the team took | Registries expose publish times reliably for every ecosystem |
+| D76 | Run API and progress | `api/routes_runs.py` under `/api`: `POST /runs` checks the target with no fetch and queues it; one background worker runs one run at a time through `steps/sequence.py`; progress is appended to `runs/<id>/events.jsonl` (step started, step finished with status, seconds and counts, each agent call mirrored from its audit event, run finished) and streamed as server-sent events in file order; read routes return stored files as they are; a run without events (older runs) shows counts and summaries made from its step files by the same `sequence.describe` the events use; the API never computes a score or a verdict; it serves `steps/s5.json` for display only, so `api/routes_runs.py` and `steps/sequence.py` join R8's allowed readers (`contract/test_scores_unchanged_by_agents`), the approval routes stay outside | WebSocket; an in-memory queue; polling `run.json` | One file is the order (a timestamp merge with `audit.jsonl` misordered events on Windows' clock); a page opened late or after a restart replays the same events; stdlib only | A restart mid-run leaves the run `interrupted` (shown, never resumed); runs queue one at a time | Runs need to share the machine, or resume after a restart |
+| D77 | Product frontend (owner, 2026-12-07) | Top-level `frontend/`: Vite, React, TypeScript, react-router, exact versions in `package-lock.json`, installed with `npm ci`; own design tokens in plain CSS modules, no UI kit, CSS framework or icon font; dev server proxies `/api` to FastAPI; `guardian ui` serves the built `frontend/dist/` with client routes falling back to `index.html` | Plain HTML and JavaScript in `guardian/ui/` with no build step; a component kit | A crafted product needs components, routing and types; the build output is static files with no runtime server | A Node toolchain for building the UI (never for analysed repos); a build step before `guardian ui` shows pages | The UI needs server rendering or remote users |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

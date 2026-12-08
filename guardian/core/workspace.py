@@ -1,5 +1,6 @@
 """Workspace paths (D54) and the run folder runs/<id>/ with atomic step files and write-once raw output."""
 
+import json
 import os
 import secrets
 import shutil
@@ -43,6 +44,8 @@ def write_atomic(path: Path, data: bytes) -> None:
 
 
 RUNS = ROOT / "runs"
+# Progress events of a run started through steps/sequence.py (step start and finish, agent calls).
+EVENTS = "events.jsonl"
 
 
 class Run:
@@ -104,3 +107,19 @@ def open_run(runs_dir: Path, run_id: str) -> Run:
     if not (root / "steps").is_dir():
         raise FileNotFoundError(f"no run {run_id} in {runs_dir}")
     return Run(run_id, root)
+
+
+def append_event(run: Run, event: dict[str, Any]) -> dict[str, Any]:
+    """Append event with its time to events.jsonl and return it as written."""
+    rec = {"at": datetime.now(UTC).isoformat(), **event}
+    with (run.root / EVENTS).open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, sort_keys=True) + "\n")
+    return rec
+
+
+def read_events(root: Path) -> list[dict[str, Any]]:
+    """Return every event in root/events.jsonl; [] when the run has none (a run older than the file)."""
+    path = root / EVENTS
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
