@@ -1,6 +1,6 @@
 // Plans and Gate A1: each fix plan with its edits, targets, hash and Upgrade Reviewer opinion; decide one plan at a time.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, postJSON, useApi } from "../api/client";
 import { useRunCtx, useStep } from "../api/run";
@@ -188,6 +188,16 @@ export function Plans() {
   const s5 = useApi<S5Result>(ctx.live.steps.s5 ? `/runs/${ctx.id}/steps/s5` : null);
   const [name, setName] = useReviewer();
   const [show, setShow] = useState<"undecided" | "approved" | "all" | "manual">("undecided");
+  // A decided plan can leave the list; keep keyboard focus at the same place in the list.
+  const listRef = useRef<HTMLUListElement>(null);
+  const refocus = useRef<number | null>(null);
+  useEffect(() => {
+    if (refocus.current === null) return;
+    const heads = listRef.current?.querySelectorAll("summary");
+    const at = refocus.current;
+    refocus.current = null;
+    heads?.[Math.min(at, heads.length - 1)]?.focus();
+  }, [ctx.gates]);
 
   const analysed = ctx.live.state === "finished";
   const g = ctx.gates;
@@ -295,7 +305,7 @@ export function Plans() {
                 <Empty title={show === "undecided" ? "Every actionable plan has a decision" : "No plan here"} />
               </Sheet>
             ) : (
-              <ul className={p.plans}>
+              <ul className={p.plans} ref={listRef}>
                 {visible.slice(0, 120).map((pl, i) => {
                   const pairs = (g?.conflicts ?? []).filter((c) => c.includes(pl.id)).map((c) => (c[0] === pl.id ? c[1] : c[0]));
                   const t = model.top(pl);
@@ -312,7 +322,10 @@ export function Plans() {
                       name={name}
                       locked={!analysed}
                       open={i === 0}
-                      onDecided={ctx.reloadGates}
+                      onDecided={() => {
+                        refocus.current = i;
+                        ctx.reloadGates();
+                      }}
                     />
                   );
                 })}

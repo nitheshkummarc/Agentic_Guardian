@@ -1,5 +1,15 @@
 # Design changelog
 
+## v3.19 (8 Dec 2026)
+
+Phase 7 browser checks; one owner decision (2026-12-08).
+
+| Area | Change |
+|---|---|
+| Tools | Playwright for Python (dev only) drives the installed Edge; `scripts/ui_check.py` checks overflow, focus rings and 44px targets on a stored run (owner, D78) |
+| UI | compact run line on step pages, finding page led by the advisory title with a labelled priority score, step notes under the step heading, focus kept in the A1 list after a decision (B-087 to B-089, B-091) |
+| Sandbox | relock notes name the repository root instead of `.` (B-090) |
+
 ## v3.18 (8 Dec 2026)
 
 Phase 7 run API and frontend; one owner decision (2026-12-07).

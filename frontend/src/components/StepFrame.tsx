@@ -28,21 +28,19 @@ export function StepFrame<T>({
   const running = ctx.live.current === step && ctx.live.state === "running";
   return (
     <div className={p.stack}>
-      <div className={p.head}>
-        <div>
+      <div className={p.stepHead}>
+        <div className={p.stepTitle}>
           <h2>{title ?? STEP_TITLES[step]}</h2>
-          <p>{intro}</p>
-        </div>
-        <div style={{ display: "grid", justifyItems: "end", gap: 2 }}>
           <StatusMark status={running ? "running" : line?.status ?? "pending"} />
-          {line?.seconds !== undefined ? <span className="muted num" style={{ fontSize: "var(--text-xs)" }}>{seconds(line.seconds)}</span> : null}
+          {line?.seconds !== undefined ? <span className="muted num" style={{ fontSize: "var(--text-sm)" }}>{seconds(line.seconds)}</span> : null}
         </div>
+        <p>{intro}</p>
+        {line?.notes?.length ? (
+          <div className={p.stepNotes}>
+            <Notes notes={line.notes} />
+          </div>
+        ) : null}
       </div>
-      {line?.notes?.length ? (
-        <Sheet title="Notes" level={3} id={`${step}-notes`}>
-          <Notes notes={line.notes} />
-        </Sheet>
-      ) : null}
       {file.error ? (
         <Sheet>
           <ErrorState error={file.error} retry={file.reload} />

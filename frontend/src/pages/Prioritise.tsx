@@ -19,16 +19,17 @@ export function findingNames(s3: S3Result | undefined): Map<string, string> {
   return m;
 }
 
-export function BandBar({ counts, total }: { counts: Record<Band, number>; total: number }) {
+/** Stacked bar with a badge and count per level; null is drawn as unknown. */
+export function BandBar({ parts, total }: { parts: [Band | null, number][]; total: number }) {
   return (
     <>
-      <div className={p.bandBar} role="img" aria-label={BAND_ORDER.map((b) => `${severityWord(b)} ${counts[b]}`).join(", ")}>
-        {BAND_ORDER.map((b) => (counts[b] ? <span key={b} style={{ flexGrow: counts[b], background: `var(--sev-${b})` }} /> : null))}
+      <div className={p.bandBar} role="img" aria-label={parts.map(([b, n]) => `${severityWord(b)} ${n}`).join(", ")}>
+        {parts.map(([b, n]) => (n ? <span key={b ?? "unknown"} style={{ flexGrow: n, background: `var(--sev-${b ?? "info"})` }} /> : null))}
       </div>
       <div className={p.legend}>
-        {BAND_ORDER.map((b) => (
-          <span key={b}>
-            <SeverityBadge level={b} /> <span className="num">{counts[b]}</span>
+        {parts.map(([b, n]) => (
+          <span key={b ?? "unknown"}>
+            <SeverityBadge level={b} /> <span className="num">{n}</span>
           </span>
         ))}
         <span className="muted">of {total}</span>
@@ -67,7 +68,7 @@ export function Prioritise() {
           <>
             <div className={p.split}>
               <Sheet title="Findings by band" id="bands">
-                <BandBar counts={counts} total={s4.priorities.length} />
+                <BandBar parts={BAND_ORDER.map((b) => [b, counts[b]])} total={s4.priorities.length} />
               </Sheet>
               <Sheet title="Threat data" id="intel" level={3}>
                 <ul className={p.tree}>

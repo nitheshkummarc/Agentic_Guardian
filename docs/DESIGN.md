@@ -1,4 +1,4 @@
-# Supply Guardian: design v3.18
+# Supply Guardian: design v3.19
 
 Problem, solution, structure, agents and engineering decisions.
 Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, others added by dropping in a folder.
@@ -6,6 +6,12 @@ Ecosystem-neutral core, one plugin folder per ecosystem, npm and Python first, o
 - **Status:** phases 0 to 5 done (phase 4 hold-out eval to re-run on the D69 models once quotas reset; phase 5 live s6 not_run until Docker is installed); phase 6 in progress (Python plugin and more agents built; hold-out evals of the full roster pending); phase 7 in progress (run API, product frontend); progress per phase in `docs/verification/`.
 - **Sources last checked:** 26 Nov 2026.
 - **History:** `CHANGELOG.md`. Review decisions with their evidence: `REVIEW_DECISIONS.md`.
+
+## What changed from v3.18
+
+| Change | Section |
+|---|---|
+| Playwright (Python, dev only) drives the installed Microsoft Edge for browser checks of the web app; `scripts/ui_check.py` checks page overflow at 360 and 1440px, focus rings and 44px targets on a stored run, read only (owner, D78) | 5, 13 |
 
 ## What changed from v3.17
 
@@ -459,6 +465,7 @@ supply-guardian/
 ├── tools/tools.lock            # exact versions + SHA-256 of syft, osv-scanner, grype, gitleaks; sandbox image digests
 ├── scripts/setup_tools.py      # downloads pinned tools, checks hashes
 ├── scripts/probe_tools.py      # phase 0: runs each pinned tool on each fixture, records scrubbed real output
+├── scripts/ui_check.py         # browser check of the web app on a stored run: overflow, focus rings, 44px targets (D78)
 │
 ├── guardian/
 │   ├── cli.py                  # argparse: run | step | approve | status | doctor | ui
@@ -1121,6 +1128,7 @@ Each row is a decision made on purpose. "Revisit when" names the event that shou
 | D75 | Inspector base version | The `--base-ref` lockfile's version when given and different, else the highest published version below (registry metadata, `version_key` order), else "no base version" (owner, 2026-12-07) | Always the previous release; no diff | The base ref is what the team ran before; the previous release shows what one update added | A yanked or skipped release can make the diff larger than the change the team took | Registries expose publish times reliably for every ecosystem |
 | D76 | Run API and progress | `api/routes_runs.py` under `/api`: `POST /runs` checks the target with no fetch and queues it; one background worker runs one run at a time through `steps/sequence.py`; progress is appended to `runs/<id>/events.jsonl` (step started, step finished with status, seconds and counts, each agent call mirrored from its audit event, run finished) and streamed as server-sent events in file order; read routes return stored files as they are; a run without events (older runs) shows counts and summaries made from its step files by the same `sequence.describe` the events use; the API never computes a score or a verdict; it serves `steps/s5.json` for display only, so `api/routes_runs.py` and `steps/sequence.py` join R8's allowed readers (`contract/test_scores_unchanged_by_agents`), the approval routes stay outside | WebSocket; an in-memory queue; polling `run.json` | One file is the order (a timestamp merge with `audit.jsonl` misordered events on Windows' clock); a page opened late or after a restart replays the same events; stdlib only | A restart mid-run leaves the run `interrupted` (shown, never resumed); runs queue one at a time | Runs need to share the machine, or resume after a restart |
 | D77 | Product frontend (owner, 2026-12-07) | Top-level `frontend/`: Vite, React, TypeScript, react-router, exact versions in `package-lock.json`, installed with `npm ci`; own design tokens in plain CSS modules, no UI kit, CSS framework or icon font; dev server proxies `/api` to FastAPI; `guardian ui` serves the built `frontend/dist/` with client routes falling back to `index.html` | Plain HTML and JavaScript in `guardian/ui/` with no build step; a component kit | A crafted product needs components, routing and types; the build output is static files with no runtime server | A Node toolchain for building the UI (never for analysed repos); a build step before `guardian ui` shows pages | The UI needs server rendering or remote users |
+| D78 | Browser checks of the web app (owner, 2026-12-08) | Playwright for Python 1.65.3 as a dev dependency, driving the installed Microsoft Edge (`channel="msedge"`, no browser download); `scripts/ui_check.py` reads a stored run's pages at 360 and 1440px in light and dark and reports page overflow, focus stops without a ring and controls under 44px; it clicks nothing that changes a run | Headless Edge from the command line; Playwright for Node in `frontend/`; checks by hand only | Keyboard, focus and size checks need a driven browser that reads computed styles; Python keeps it beside the other scripts under uv; the installed browser avoids a download outside the workspace | One more dev dependency; Edge must be installed; approvals in a click-through stay a local, owner-requested check on run copies (safety.md: no helper approves) | Edge is missing on a machine, or the UI needs checks in other browsers |
 | D56 | Sandbox base images | `node:22-bookworm-slim` (Node 22 LTS) and `python:3.11-slim-bookworm`, linux/amd64, pinned by digest in `tools.lock` | Node 24, Python 3.12; full images | LTS runtimes; Python matches D1; slim keeps pulls small | Projects needing newer runtimes fail honestly in s6 | A test target needs another runtime (per-plugin image choice) |
 
 ## 14. Earlier prototype work

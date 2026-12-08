@@ -100,7 +100,21 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-074 | fixed | 6 | more agents | BUGS.md held a raw carriage return inside a path, so git stored it as binary-like text with CRLF |
 | B-075 | fixed | 6 | more agents | Five new-agent tests passed with the code they cover broken |
 | B-076 | fixed | 6 | more agents | Groq 400 `tool_use_failed` twice on the answer turn: 5 of 12 Package Inspector hold-out runs, PH04 3 of 3 |
+| B-077 | fixed | 7 | run API | Agent calls streamed after run_finished |
+| B-078 | fixed | 7 | run API | CLI tests stubbed the step modules in cli.py after the order moved to sequence.py |
+| B-079 | fixed | 7 | frontend | Runs from before events.jsonl showed no counts |
+| B-080 | fixed | 7 | frontend | Pages overflowed at 360px and the top bar filled short pages |
+| B-081 | fixed | 7 | run API | Preflight listed model sends when every agent cap was 0 |
+| B-082 | fixed | 7 | frontend | A step recorded not_run showed "needs a look" on the run line |
+| B-083 | fixed | 7 | frontend | The inventory tree rendered every level inside closed disclosures |
+| B-084 | fixed | 7 | run API | A step rerun after the run kept its old status in the run summary |
+| B-085 | fixed | 7 | frontend | The plans list stopped at 120 plans without saying so |
+| B-086 | fixed | 7 | run API | Two run API tests passed with their checks removed |
+| B-087 | fixed | 7 | frontend | The next-action link on the run page had no focus ring |
+| B-088 | fixed | 7 | frontend | Inventory tree rows, the skip link and the narrowest filter button were under 44px |
+| B-089 | fixed | 7 | frontend | Keyboard focus fell to the page body after a decision at Gate A1 |
 | B-090 | fixed | 5 | sandbox | Relock notes named the repository root as "." (".: Docker not installed") |
+| B-091 | fixed | 7 | frontend | The run line clipped its last label at 1440px and hid the current station at 360px |
 
 ## Entries
 
@@ -1156,6 +1170,42 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Regression test: the two tests as tightened; 17 of 17 mutations caught.
 - Prevention: path checks are tested against a real file outside the allowed folder.
 
+## B-087: the next-action link on the run page had no focus ring
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: manual run (Playwright keyboard pass: Tab through the run page, read the focused element's computed style)
+- Symptom: Tab reached "Open the change set" in the dark next-action band with `box-shadow: none` and `outline: none`; every other stop showed the ring.
+- Root cause: `.next a { box-shadow: none; }` in `frontend/src/pages/pages.module.css` removed the button shadow, and with it the `:focus-visible` ring from `styles/base.css`, which is a box-shadow of lower specificity.
+- Fix: the rule applies only to `.next a:not(:focus-visible)`; `.next a:focus-visible` draws the ring in the rail ink, since the accent ring is lost on the dark band.
+- Why this fix: the ring stays one mechanism (box-shadow) and the band keeps its flat button; an outline would differ from every other focus state.
+- Regression test: `scripts/ui_check.py` Tab walk reports "no focus ring on 'Review plans'" with the old rule and 0 problems with the fix.
+- Prevention: `scripts/ui_check.py` runs before a UI commit; a rule that sets `box-shadow` on a focusable element excludes `:focus-visible`.
+
+## B-088: inventory tree rows, the skip link and the narrowest filter button were under 44px
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: manual run (Playwright size check on every visible control at 360px)
+- Symptom: inventory `summary` rows 32px tall (92 on goof), the skip link 39px tall, the "All" filter button 40 to 41px wide; frontend.md asks 44 by 44.
+- Root cause: `.tree summary` and `.leaf` set `min-height: 32px`; `.skip` sized by padding only; `.segmented button` had a minimum height and no minimum width (`pages.module.css`, `Shell.module.css`).
+- Fix: tree rows and the skip link use `min-height: var(--target)`; segmented buttons also `min-width: var(--target)`.
+- Why this fix: the target token is the one source of the 44px rule; stacked tree rows cannot borrow an invisible hit area without overlapping their neighbours.
+- Regression test: `scripts/ui_check.py` size check: 92 problems before, 0 after, on run `20261208T082011Z-329e`.
+- Prevention: every control size comes from `--target` or an `::after` hit area; `scripts/ui_check.py` counts both.
+
+## B-089: keyboard focus fell to the page body after a decision at Gate A1
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: manual run (Playwright keyboard pass: Enter on Approve, then read `document.activeElement`)
+- Symptom: after Approve under "Undecided", the decided plan left the list and focus moved to `body`; the next Tab started from the top of the page, 21 stops before the name field.
+- Root cause: `Plans` in `frontend/src/pages/Plans.tsx` re-renders the filtered list after `reloadGates()` with no focus handling, and the focused button is unmounted with its plan.
+- Fix: `PlanItem.onDecided` records the plan's list position; an effect on `ctx.gates` focuses the `summary` now at that position (the next plan, or the last one).
+- Why this fix: focus stays where the reviewer was working; keeping decided plans in the "Undecided" view would show a wrong list.
+- Regression test: the keyboard pass reads `['summary', 'P0058 mongoose ...']` after the decision with the fix and `['body', ...]` with the focus call removed.
+- Prevention: any list that drops the focused item on an action moves focus to its neighbour.
+
 ## B-090: relock notes named the repository root as "."
 
 - Status: fixed (2026-12-08)
@@ -1167,3 +1217,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: the note is read by a person at Gate A2; the folder value itself is still right for the workdir.
 - Regression test: `test_relock_without_docker_is_not_run`, `test_relock_failure_is_failed_with_the_folder`, `test_without_docker_the_set_lockfile_is_not_prepared_and_cannot_be_approved` (all expect `repository root: ...`; they fail on the old text).
 - Prevention: text shown to a reviewer never uses `.` for a folder.
+
+## B-091: the run line clipped its last label at 1440px and hid the current station at 360px
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 7, module frontend
+- Found by: manual run (Playwright screenshots `27-run-live.png`, `15-mobile-plans-light.png`)
+- Symptom: at 1440px the Report station's "not reached" was cut at the header edge; at 360px a step page showed Intake to Risks while the current station (Plans) sat off screen; a long commit hash in the activity log ran past its card.
+- Root cause: `.line` in `LineDiagram.module.css` had `min-width: 69rem`, 26px more than the header's inner width beside the rail; `LineDiagram` never scrolled its own box; `.log` rows had no wrap rule for unbroken text.
+- Fix: stations at `minmax(5.5rem, 1fr)` (66rem), 4.75rem in the compact line; an effect on the route centres the current station in the line's scroll box; `.log li > span` wraps anywhere.
+- Why this fix: the line keeps one row of stations at every width and scrolls inside itself (B-080); scrolling the box, not the page, leaves the reader's place alone.
+- Regression test: `scripts/ui_check.py` overflow check at 360 and 1440 (page-wide), and the retaken screenshots; the in-box scroll position is checked by screenshot only.
+- Prevention: screenshots at 360 and 1440 for any change to the run header.

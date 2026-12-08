@@ -11,7 +11,10 @@
   left: var(--s-3);
   top: -100px;
   z-index: 10;
-  padding: var(--s-2) var(--s-3);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 var(--s-3);
   background: var(--sheet);
   border-radius: var(--r-control);
 }

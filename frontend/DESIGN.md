@@ -12,6 +12,7 @@ A run is a journey through fixed stops, so the run page is drawn as a transit li
 - **Signals** are the gates (A1, A2, B): square lamps. A lamp is dark while blocked, amber while it waits for a person, green once cleared. The track past a gate stays grey until the gate clears.
 - **s7** is drawn dashed and labelled "off" while draft PRs are off.
 - Every station is a link to its page, with a one-line digest under it (`324 vulns`, `0 of 96 approved`). The line scrolls sideways on narrow screens; nothing on it is decoration.
+- On step pages the header is compact: one title row and station names only (the digest stays in each station's label and tooltip), so the page's own content starts high. On narrow screens the line scrolls to the current station.
 
 Below the line, the run page shows the **one next action** (A1, then build the set, then A2, then the sandbox, then Gate B, then the report), the **step results ledger** (one row per finished step, summary from the stored step file) and the **activity log** (server-sent events as they arrive).
 
@@ -53,6 +54,9 @@ No purple, violet or indigo anywhere, including hover and focus states. Colour n
 | AI opinion | Own tint and label "AI opinion · agent", verdict tag, claims with their evidence, model, fallback, dropped-claim and masked counts. Disputes show each view side by side. |
 | Diff | One line per row, sign kept as text, add, delete and hunk lines tinted. |
 | Figures | Counts as a row of large numbers with labels, never cards. |
+| Step heading | Step title, its status word and duration on one line; the intro and the step's notes under it. |
+| Finding header | The advisory title first (as GitHub's advisory pages do), then one line of facts: package and version, advisory id, advisory severity with CVSS, KEV. The priority score sits apart in its own box labelled "Priority", so the band is never read as the advisory severity. |
+| BandBar | Stacked bar plus a badge and count per level; used for priority bands and for advisory severity (unknown drawn as its own level). |
 
 ## Motion
 
@@ -60,9 +64,11 @@ From `emil-design-eng`: ease-out `cubic-bezier(0.23, 1, 0.32, 1)`; presses 140ms
 
 ## Accessibility
 
-- Real `button`, `a`, `label` and `details` elements; a skip link; visible focus ring (`--focus`) on every control.
+- Real `button`, `a`, `label` and `details` elements; a skip link; visible focus ring (`--focus`) on every control, in the rail ink on the dark next-action band.
+- After a decision removes a plan from the list, focus moves to the plan now in its place.
 - Targets at least 44px (`--target`). Works at 360px: the rail becomes a top bar, tables scroll inside their sheet, the line scrolls sideways.
 - Light and dark follow the system setting.
+- `scripts/ui_check.py` checks overflow, focus rings and target sizes on every page of a stored run (D78).
 - Text alternatives: the band bar and factor bars have labels with their numbers; the dependency path is an ordered list.
 
 ## Copy

@@ -8,6 +8,7 @@ import type { S3Result, S4Result, Severity } from "../api/types";
 import { StepFrame } from "../components/StepFrame";
 import { Empty, inputClass, SeverityBadge, Sheet, StatusMark, Tag, table } from "../components/ui";
 import { purlLabel } from "../lib/format";
+import { BandBar } from "./Prioritise";
 import p from "./pages.module.css";
 
 type Tab = "vulns" | "secrets" | "signals";
@@ -59,6 +60,15 @@ export function Risks() {
                     <dd>{new Set(s3.vulns.map((v) => v.advisory)).size}</dd>
                   </div>
                 </dl>
+                {s3.vulns.length ? (
+                  <div className={p.sevSplit}>
+                    <h3>Vulnerabilities by advisory severity</h3>
+                    <BandBar
+                      parts={SEV_ORDER.map((sv) => [sv, s3.vulns.filter((v) => v.severity === sv).length] as [Severity | null, number]).filter(([sv, n]) => sv !== null || n > 0)}
+                      total={s3.vulns.length}
+                    />
+                  </div>
+                ) : null}
               </Sheet>
               <Sheet title="Scanners" id="scans" level={3}>
                 <ul className={p.tree}>

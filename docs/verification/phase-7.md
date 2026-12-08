@@ -77,15 +77,35 @@ Contents: `frontend/` (Vite, React, TypeScript, react-router; `package-lock.json
 
 Bugs found in the browser and in review: B-079, B-080, B-082, B-083, B-085, all fixed.
 
+### Second pass: browser checks with Playwright (2026-12-08, owner request)
+
+Owner: "add playwright and do the click-through", and check the app against good real sites. Playwright 1.65.3 added with `uv add --dev` (pinned, `uv.lock`; `requirements.txt` unchanged, it exports runtime packages only), driving the installed Edge (D78, design v3.19). Details and every number in `results/23-frontend/summary.md`.
+
+| Check | Result |
+|---|---|
+| A1 click-through (copy of `20261208T073430Z-0f65`) | Approve disabled without a name; approve, defer, reject, acknowledge clicked; 5 decisions stored with the name and a `hash` equal to each plan's `plan_hash` |
+| A2 click-through | set A0001 built from the two approved plans; Approve at Gate A2 disabled with the Docker reason; status `lockfile_not_prepared` (refused by design without Docker) |
+| Keyboard only | name field and Approve reached by Tab, Enter stored the decision, focus moved to the next plan (B-089) |
+| Start a run from the browser | New run form, Start disabled until consent; run `20261208T082011Z-329e` finished; s2, s3, s4 and plans equal to `...-0f65` one by one; steps shown as they finished (`27-run-live.png`) |
+| `uv run python scripts/ui_check.py --run 20261208T082011Z-329e` | 11 pages, 360 and 1440px, light and dark, 40 Tab stops: 0 problems |
+| Break-to-prove (checker and fixes) | B-088 sizes put back: 92 problems; B-087 rule put back: "no focus ring on 'Review plans'"; B-089 focus call removed: focus on `body` after the decision; B-090 old note: 3 tests fail on the expected text |
+| `npm run typecheck`, `npm test`, `npm run build` | no errors; 12 passed; 126 modules, CSS 29.2 kB, JS 349.7 kB (106.5 kB gzip) |
+| `uv run ruff check`, `ruff format --check`, `mypy` | pass (81 source files) |
+| `uv run pytest` (full suite) | 1,102 passed, exit 0 |
+| Module check (workflow 7b) | dead-code candidates are FastAPI routes and pytest hooks only; duplicates 0; Gitleaks files 0, history 1 (B-038 placeholder); text leak scan 0 hits in 413 files; screenshots read by eye: run ids, the goof URL and the name "Test reviewer" only |
+| Screenshots | 01 to 21 retaken on the new layout, 22 to 28 new |
+
+Bugs: B-087 to B-091, all fixed.
+
 ### Done when (phase 7, this far)
 
 | Item | State |
 |---|---|
-| Start a run from the browser | the New run page posts to `/api/runs` (form checked by screenshot, request path proven by `curl` and `tests/api`); a click-through needs a driven browser: open for the owner |
-| Watch each step's results appear | events stream and fold into the overview (`18-api-run-finished.png` lists every event with its time); a mid-run screenshot is not possible with headless Edge (see result 23) |
+| Start a run from the browser | PASS: run `20261208T082011Z-329e` started from the New run form with Playwright, equal to the API run |
+| Watch each step's results appear | PASS: `27-run-live.png` taken mid-run (s1, s2 done, s3 running), `28-run-finished.png` after |
 | Read every finding with its evidence and AI opinion | finding page with path, factors, evidence and AI opinion panel; goof has no AI opinion (agents off), so the panel shows "No agent looked at this finding in this run" |
-| Pass A1 and A2 through the UI | the pages send the same requests `tests/steps/test_gates.py` proves; clicking through is open for the owner; on goof A2 is refused by design until Docker prepares the lockfile |
+| Pass A1 and A2 through the UI | A1 PASS by click and by keyboard; A2: the set is built and shown with its diff and `set_hash`, approval refused by design until Docker prepares the lockfile (owner to-do) |
 | API tests, type checks, frontend tests | pass |
 | Screenshots | recorded |
 
-Open: Gate B and s7 module; a keyboard-only and click-through pass (by the owner, or with Playwright if the owner approves it).
+Open: Gate B and s7 module; A2 approval once Docker is installed.

@@ -8,11 +8,16 @@
 
 .line {
   display: grid;
-  grid-template-columns: repeat(12, minmax(5.75rem, 1fr));
+  grid-template-columns: repeat(12, minmax(5.5rem, 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
-  min-width: 69rem;
+  min-width: 66rem;
+}
+
+.compact .line {
+  grid-template-columns: repeat(12, minmax(4.75rem, 1fr));
+  min-width: 57rem;
 }
 
 .station {
@@ -204,4 +209,41 @@
   .open .lamp {
     animation: none;
   }
+}
+
+/* Compact line on step pages: names only; state words stay in the label and tooltip. */
+.compact {
+  padding: 0;
+}
+
+.compact .station::after {
+  top: 17px;
+  height: 3px;
+}
+
+.compact .hit {
+  padding: var(--s-1) var(--s-1) var(--s-1);
+  gap: 0;
+}
+
+.compact .node {
+  width: 20px;
+  height: 20px;
+  margin: 4px 0 4px;
+  border-width: 3px;
+}
+
+.compact .gate .node {
+  width: 18px;
+  height: 24px;
+  margin: 2px 0 2px;
+}
+
+.compact .lamp {
+  width: 9px;
+  height: 9px;
+}
+
+.compact .name {
+  font-size: var(--text-xs);
 }

@@ -571,6 +571,20 @@ Phase 0 tool probe: run each pinned tool on each built fixture with our configs;
 | `parse_args(argv) -> Namespace` | Parse stage names (all stages when none are given), the snapshot day and --target, --ref, --out | done |
 | `main(argv) -> int` | Probe --target end to end, or run the chosen stages on the fixtures and merge facts into probe.json | done |
 
+## scripts/ui_check.py
+
+Browser check of the web app on one stored run: page overflow, focus rings and 44px targets, read only (D78). Drives the installed Edge through Playwright; needs `guardian ui` running.
+
+| Name | Purpose | Status |
+|---|---|---|
+| `PAGES`, `WIDTHS`, `TARGET` | Run pages checked, the 360 and 1440px viewports, the 44px minimum | done |
+| `SMALL`, `FOCUS` | Page scripts: visible controls under 44px (an `::after` hit area counts, inline text links exempt); the focused element and whether it shows a ring | done |
+| `top_finding(base, run) -> str or None` | Return the highest-scored finding id in the run's s4 file, or None before s4. | done |
+| `watch(page, out)` | Record each uncaught page error into out. | done |
+| `check_page(page, url, shot) -> list[str]` | Open url and return its problems: page-wide horizontal scroll and controls under 44px. | done |
+| `tab_walk(page, url, stops) -> list[str]` | Tab through url from the top; return the stops that show no focus ring. | done |
+| `main(argv) -> int` | Check every run page at 360px and 1440px in light and dark; print problems; exit 1 if any. | done |
+
 ## guardian/core/sandbox.py
 
 Docker: doctor checks (CLI, daemon, permissions, pinned pulls) and the hardened docker run (s6, relock).

@@ -60,6 +60,8 @@ uv run guardian ui        # then open http://127.0.0.1:8765/
 
 For frontend work, `npm run dev` serves it on 127.0.0.1:5173 with `/api` proxied to `guardian ui`. Without a build, `guardian ui` serves the API alone.
 
+To check the built app in a browser, with `guardian ui` running and Microsoft Edge installed: `uv run python scripts/ui_check.py --run <run id>`. It opens every page of that run at 360 and 1440px in light and dark, and reports page-wide sideways scroll, focus stops without a visible ring and controls under 44px. It only reads; add `--shots <folder>` to keep a screenshot of each page.
+
 **Approval gates (A1, A2).** Plans change nothing until a named person approves them over HTTP, from the web app or directly. Start the local API with `uv run guardian ui` (127.0.0.1:8765 only; no login, so it never listens on other interfaces), then:
 
 ```

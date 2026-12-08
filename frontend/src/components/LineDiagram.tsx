@@ -1,6 +1,7 @@
 // The run line: every step and gate as a station on one track, filled as it finishes; each links to its page.
 
-import { NavLink } from "react-router";
+import { useEffect, useRef } from "react";
+import { NavLink, useLocation } from "react-router";
 import type { StepLine } from "../api/types";
 import { STATIONS, type StationKey, type StationState } from "../lib/flow";
 import s from "./LineDiagram.module.css";
@@ -40,13 +41,26 @@ export function LineDiagram({
   states,
   steps,
   gateNotes,
+  compact = false,
 }: {
   states: Record<StationKey, StationState>;
   steps: Partial<Record<string, StepLine>>;
   gateNotes: Partial<Record<StationKey, string>>;
+  compact?: boolean;
 }) {
+  // On narrow screens the line scrolls; bring the current page's station into view.
+  const wrap = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const box = wrap.current;
+    const here = box?.querySelector<HTMLElement>(`.${s.here}`);
+    if (!box || !here || box.scrollWidth <= box.clientWidth) return;
+    const b = box.getBoundingClientRect();
+    const h = here.getBoundingClientRect();
+    box.scrollLeft += h.left + h.width / 2 - (b.left + b.width / 2);
+  }, [pathname]);
   return (
-    <nav aria-label="Run steps" className={s.wrap}>
+    <nav ref={wrap} aria-label="Run steps" className={`${s.wrap} ${compact ? s.compact : ""}`}>
       <ol className={s.line}>
         {STATIONS.map((st) => {
           const state = states[st.key];
@@ -57,12 +71,13 @@ export function LineDiagram({
                 to={st.path}
                 className={({ isActive }) => `${s.hit} ${isActive ? s.here : ""}`}
                 aria-label={`${st.label}: ${STATE_WORDS[state]}${note ? `, ${note}` : ""}`}
+                title={compact ? `${STATE_WORDS[state]}${note ? `, ${note}` : ""}` : undefined}
               >
                 <span className={s.node} aria-hidden>
                   {st.gate ? <span className={s.lamp} /> : null}
                 </span>
                 <span className={s.name}>{st.label}</span>
-                <span className={s.note}>{note || STATE_WORDS[state]}</span>
+                {compact ? null : <span className={s.note}>{note || STATE_WORDS[state]}</span>}
               </NavLink>
             </li>
           );

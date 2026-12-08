@@ -65,32 +65,45 @@ export function Finding() {
   const decisions = new Map((ctx.gates?.decisions ?? []).filter((d) => d.gate === "A1").map((d) => [d.target, d]));
   const purl = vuln?.purl ?? signal?.purl ?? null;
   const evidence = vuln?.evidence ?? secret?.evidence ?? signal?.evidence ?? [];
-  const title = vuln ? `${purlLabel(vuln.purl)}` : secret ? secret.description || secret.rule : signal?.title ?? findingId;
+  const title = vuln ? vuln.summary || vuln.advisory : secret ? secret.description || secret.rule : signal?.title ?? findingId;
+  const where = vuln ? null : secret ? `${secret.file}${secret.line ? `:${secret.line}` : ""}` : signal?.detail;
 
   return (
     <div className={p.stack}>
-      <div className={p.head}>
-        <div>
+      <div className={p.findHead}>
+        <div className={p.findMain}>
           <div className={p.crumbs}>
             <Link to="../prioritise">
               <Icon name="back" size={14} /> Ranked findings
             </Link>
+            <span aria-hidden>/</span>
             <span className="data">{findingId}</span>
           </div>
-          <h2 className="data" style={{ fontFamily: vuln ? undefined : "var(--font-ui)" }}>
-            {title}
-          </h2>
-          <p>{vuln ? `${vuln.advisory}${vuln.summary ? `: ${vuln.summary}` : ""}` : secret ? `${secret.file}${secret.line ? `:${secret.line}` : ""}` : signal?.detail}</p>
+          <h2 className={p.findTitle}>{title}</h2>
+          <div className={p.findMeta}>
+            {vuln ? (
+              <>
+                <span className="data">{purlLabel(vuln.purl)}</span>
+                <span className="data">{vuln.advisory}</span>
+                <span>
+                  Advisory severity <SeverityBadge level={vuln.severity} />
+                  {vuln.cvss?.score != null ? <span className="num"> CVSS {vuln.cvss.score}</span> : null}
+                </span>
+              </>
+            ) : (
+              <span className="data">{where}</span>
+            )}
+            {prio?.kev ? <Tag title="Listed in the CISA Known Exploited Vulnerabilities catalogue">Exploited (KEV)</Tag> : null}
+          </div>
         </div>
         {prio ? (
-          <div style={{ display: "grid", justifyItems: "end", gap: "var(--s-1)" }}>
-            <SeverityBadge level={prio.band} />
-            <span className="num" style={{ fontSize: "var(--text-2xl)", fontWeight: 650 }}>
-              {prio.score.toFixed(1)}
+          <div className={p.scoreBox} aria-label={`Priority ${prio.band}, score ${prio.score.toFixed(1)} of 100`}>
+            <span className={p.scoreLabel}>Priority</span>
+            <span className={p.scoreRow}>
+              <span className={p.scoreNum}>{prio.score.toFixed(1)}</span>
+              <SeverityBadge level={prio.band} />
             </span>
-            <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
-              score, {prio.confidence}% of weight known
-            </span>
+            <span className="muted">{prio.confidence}% of the weight known</span>
           </div>
         ) : null}
       </div>
@@ -168,13 +181,12 @@ export function Finding() {
             <dl className={p.kv}>
               {vuln ? (
                 <>
-                  <dt>Severity</dt>
-                  <dd>
-                    <SeverityBadge level={vuln.severity} />
-                    {vuln.cvss?.score != null ? <span className="num"> CVSS {vuln.cvss.score}</span> : null}
-                  </dd>
+                  <dt>Advisory</dt>
+                  <dd className="data">{vuln.advisory}</dd>
                   <dt>Aliases</dt>
-                  <dd className="data">{vuln.aliases.join(", ") || "none"}</dd>
+                  <dd className="data">
+                    {vuln.aliases.length ? vuln.aliases.map((a) => <div key={a}>{a}</div>) : "none"}
+                  </dd>
                   <dt>Fixed in</dt>
                   <dd className="data">{vuln.fixed_in.join(", ") || "no fix published"}</dd>
                   <dt>Found by</dt>
@@ -182,7 +194,9 @@ export function Finding() {
                   <dt>Version from</dt>
                   <dd>{vuln.version_source}</dd>
                   <dt>Locations</dt>
-                  <dd className="data">{vuln.locations.join(", ") || "none"}</dd>
+                  <dd className="data">
+                    {vuln.locations.length ? vuln.locations.map((l) => <div key={l}>{l}</div>) : "none"}
+                  </dd>
                 </>
               ) : null}
               {secret ? (
