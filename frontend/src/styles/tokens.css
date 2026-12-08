@@ -1,0 +1,154 @@
+/* Design tokens: colour, type scale, spacing, radius, elevation, motion; light and dark from the system setting. */
+
+:root {
+  color-scheme: light;
+
+  /* Ground and surfaces: a cool mineral tint, never plain white. */
+  --ground: #e6ece8;
+  --sheet: #f6f8f5;
+  --sheet-sunk: #edf2ee;
+  --sheet-hover: #e9efea;
+  --rail: #0f2b27;
+  --rail-raised: #163833;
+  --rail-ink: #d3e2dc;
+  --rail-ink-dim: #93aea6;
+  --line: #cdd7d2;
+  --line-strong: #a3b2ac;
+
+  /* Ink */
+  --ink: #142220;
+  --ink-2: #3f4e4a;
+  --ink-3: #5c6b67;
+  --ink-inverse: #f6f8f5;
+
+  /* Action: lagoon teal. */
+  --accent: #0b6b66;
+  --accent-hover: #095a56;
+  --accent-ink: #ffffff;
+  --accent-soft: #d2e8e4;
+  --accent-line: #7fb8b1;
+
+  /* Signal aspects for step and gate state. */
+  --go: #1f7a3a;
+  --go-soft: #d8ecdc;
+  --wait: #a66a07;
+  --wait-soft: #f7e7c6;
+  --stop: #b3261e;
+  --stop-soft: #f8dcd8;
+  --idle: #8c9a95;
+  --idle-soft: #e1e7e4;
+
+  /* Severity and band: always shown with their word. */
+  --sev-critical: #9f1a1a;
+  --sev-critical-bg: #f9dedb;
+  --sev-high: #a8420c;
+  --sev-high-bg: #fae3d3;
+  --sev-medium: #7d5a00;
+  --sev-medium-bg: #f7ecc9;
+  --sev-low: #2b5f80;
+  --sev-low-bg: #dae9f2;
+  --sev-info: #4d5b57;
+  --sev-info-bg: #e2e8e5;
+
+  /* AI opinion panels sit on their own tint, apart from evidence. */
+  --ai-bg: #e7eef3;
+  --ai-line: #a9bfcd;
+  --ai-ink: #24465c;
+
+  /* Type */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-data: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+  --leading: 1.5;
+  --leading-tight: 1.25;
+
+  /* Spacing on a 4px base */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.25rem;
+  --s-6: 1.5rem;
+  --s-8: 2rem;
+  --s-10: 2.5rem;
+  --s-12: 3rem;
+
+  /* Radius: square-shouldered controls, softer sheets; never a pill for a text button. */
+  --r-control: 6px;
+  --r-sheet: 10px;
+  --r-chip: 4px;
+
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgb(15 43 39 / 0.08), 0 1px 1px rgb(15 43 39 / 0.04);
+  --shadow-2: 0 6px 18px -6px rgb(15 43 39 / 0.18), 0 2px 4px rgb(15 43 39 / 0.06);
+  --focus: 0 0 0 2px var(--sheet), 0 0 0 4px var(--accent);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --t-press: 140ms;
+  --t-state: 200ms;
+
+  --target: 44px;
+  --rail-width: 15rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ground: #0b1513;
+    --sheet: #121f1d;
+    --sheet-sunk: #0e1a18;
+    --sheet-hover: #182927;
+    --rail: #07100f;
+    --rail-raised: #10201d;
+    --rail-ink: #cfe0da;
+    --rail-ink-dim: #86a19a;
+    --line: #243633;
+    --line-strong: #3b524d;
+
+    --ink: #e2ebe7;
+    --ink-2: #b2c1bc;
+    --ink-3: #8d9e99;
+    --ink-inverse: #0b1513;
+
+    --accent: #4fb9ae;
+    --accent-hover: #6cc8be;
+    --accent-ink: #04201d;
+    --accent-soft: #143733;
+    --accent-line: #2f6d66;
+
+    --go: #5cc27a;
+    --go-soft: #15301f;
+    --wait: #e0a43a;
+    --wait-soft: #33270f;
+    --stop: #f0776c;
+    --stop-soft: #3a1714;
+    --idle: #6d7f7a;
+    --idle-soft: #1b2a27;
+
+    --sev-critical: #ff8f86;
+    --sev-critical-bg: #421614;
+    --sev-high: #f5a36a;
+    --sev-high-bg: #3d220f;
+    --sev-medium: #e6c35a;
+    --sev-medium-bg: #352b0c;
+    --sev-low: #8cc0e3;
+    --sev-low-bg: #142a39;
+    --sev-info: #a9b8b3;
+    --sev-info-bg: #1c2a27;
+
+    --ai-bg: #13232d;
+    --ai-line: #2d4b5e;
+    --ai-ink: #a9cbe0;
+
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-2: 0 8px 22px -8px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.3);
+  }
+}

@@ -1,0 +1,727 @@
+/* Page layouts: headers, the run header, grids, ledgers, logs, diffs and finding detail. */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-6);
+  max-width: 82rem;
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.head p {
+  color: var(--ink-2);
+  margin-top: var(--s-1);
+  max-width: 62ch;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  margin-bottom: var(--s-1);
+}
+
+.crumbs a {
+  color: var(--ink-2);
+}
+
+/* Run header: target, commit, state, then the line. */
+.runHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  padding: var(--s-5) var(--s-5) var(--s-3);
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--shadow-1);
+}
+
+.runTitle {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.runTitle h1 {
+  font-size: var(--text-xl);
+  word-break: break-all;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  margin-top: var(--s-1);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.meta b {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+/* Two-column work area: main and aside. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+  gap: var(--s-5);
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-5);
+  min-width: 0;
+}
+
+/* Next action: the one primary action on the run page. */
+.next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-5);
+  border-radius: var(--r-sheet);
+  background: var(--rail);
+  color: var(--rail-ink);
+  box-shadow: var(--shadow-2);
+}
+
+.next h2 {
+  color: #fff;
+  font-size: var(--text-xl);
+}
+
+.next p {
+  color: var(--rail-ink-dim);
+  margin-top: var(--s-1);
+}
+
+.next a {
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .next {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Ledger: finished steps with their key results, as rows. */
+.ledger {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ledgerRow {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr) auto;
+  gap: var(--s-3);
+  align-items: baseline;
+  padding: var(--s-3) var(--s-5);
+  border-top: 1px solid var(--line);
+  animation: land 360ms var(--ease-out);
+}
+
+.ledgerRow:first-child {
+  border-top: none;
+}
+
+.ledgerRow a {
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.ledgerRow a:hover {
+  text-decoration: underline;
+}
+
+.ledgerSummary {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.ledgerTime {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .ledgerRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ledgerSummary {
+    grid-column: 1 / -1;
+  }
+}
+
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Activity log */
+.log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 28rem;
+  overflow-y: auto;
+  font-size: var(--text-sm);
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-5);
+  border-top: 1px solid var(--line);
+}
+
+.log time {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  padding-top: 2px;
+}
+
+/* Figures: counts set as a row of labelled numbers, not cards. */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-8);
+  margin: 0;
+}
+
+.figures div {
+  display: grid;
+}
+
+.figures dt {
+  order: 2;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.figures dd {
+  order: 1;
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Band bar: share of findings per band, with words in the legend. */
+.bandBar {
+  display: flex;
+  height: 12px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--sheet-sunk);
+}
+
+.bandBar span {
+  display: block;
+  height: 100%;
+  transition: flex-grow 500ms var(--ease-out);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  margin-top: var(--s-3);
+  font-size: var(--text-sm);
+}
+
+/* Filters */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-3);
+  padding: 0 var(--s-5) var(--s-4);
+}
+
+.filters > * {
+  min-width: 10rem;
+}
+
+.search {
+  flex: 1 1 16rem;
+}
+
+.segmented {
+  display: inline-flex;
+  justify-self: start;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  overflow: hidden;
+}
+
+.segmented button {
+  min-height: var(--target);
+  padding: 0 var(--s-3);
+  border: none;
+  border-left: 1px solid var(--line-strong);
+  background: var(--sheet);
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.segmented button:first-child {
+  border-left: none;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Key-value lists */
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-2) var(--s-5);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.kv dt {
+  color: var(--ink-3);
+}
+
+.kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Dependency path as a chain, with its text alternative being the list itself. */
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+}
+
+.path li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.path li + li::before {
+  content: "";
+  width: 14px;
+  height: 2px;
+  background: var(--line-strong);
+}
+
+.path span {
+  padding: 2px 6px;
+  border-radius: var(--r-chip);
+  background: var(--sheet-sunk);
+  border: 1px solid var(--line);
+}
+
+.path li:last-child span {
+  background: var(--sev-high-bg);
+  border-color: transparent;
+  color: var(--sev-high);
+  font-weight: 600;
+}
+
+/* Factor table: weight bars with grade words. */
+.factorBar {
+  position: relative;
+  height: 8px;
+  min-width: 6rem;
+  border-radius: 2px;
+  background: var(--sheet-sunk);
+  overflow: hidden;
+}
+
+.factorBar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+/* AI opinion panel: separate tint and label, never mixed with evidence. */
+.ai {
+  border: 1px solid var(--ai-line);
+  background: var(--ai-bg);
+  border-radius: var(--r-sheet);
+  padding: var(--s-4) var(--s-5);
+  display: grid;
+  gap: var(--s-3);
+}
+
+.aiHead {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  color: var(--ai-ink);
+  font-weight: 700;
+  font-size: var(--text-sm);
+}
+
+.aiBody {
+  color: var(--ink);
+  font-size: var(--text-sm);
+  display: grid;
+  gap: var(--s-2);
+}
+
+.aiFoot {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+}
+
+.versus {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--s-3);
+}
+
+/* Diff */
+.diff {
+  margin: 0;
+  max-height: 32rem;
+  overflow: auto;
+  padding: var(--s-3) 0;
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  background: var(--sheet-sunk);
+  border-top: 1px solid var(--line);
+}
+
+.diff span {
+  display: block;
+  padding: 0 var(--s-5);
+  white-space: pre;
+}
+
+.add {
+  background: var(--go-soft);
+  color: var(--go);
+}
+
+.del {
+  background: var(--stop-soft);
+  color: var(--stop);
+}
+
+.hunk {
+  color: var(--accent);
+}
+
+/* Approval form row */
+.approve {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-5);
+  border-top: 1px solid var(--line);
+  background: var(--sheet-sunk);
+  border-radius: 0 0 var(--r-sheet) var(--r-sheet);
+}
+
+.approve > :first-child {
+  flex: 1 1 14rem;
+}
+
+.inlineMsg {
+  font-size: var(--text-sm);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-control);
+}
+
+.msgOk {
+  background: var(--go-soft);
+  color: var(--go);
+}
+
+.msgErr {
+  background: var(--stop-soft);
+  color: var(--stop);
+}
+
+.msgWait {
+  background: var(--wait-soft);
+  color: var(--wait);
+}
+
+/* Inventory tree */
+.tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.tree ul {
+  margin: 0;
+  padding-left: var(--s-5);
+  list-style: none;
+  border-left: 1px solid var(--line);
+  margin-left: 0.6rem;
+}
+
+.tree li {
+  padding: 2px 0;
+}
+
+.tree summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 32px;
+  cursor: pointer;
+  border-radius: var(--r-chip);
+  padding: 0 var(--s-1);
+}
+
+.tree summary:hover {
+  background: var(--sheet-hover);
+}
+
+.leaf {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 32px;
+  padding: 0 var(--s-1) 0 1.3rem;
+}
+
+/* Run list (home) */
+.runRow td:first-child a {
+  font-weight: 650;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.runRow td:first-child a:hover {
+  color: var(--accent);
+}
+
+.targetCell {
+  max-width: 28rem;
+  overflow-wrap: anywhere;
+}
+
+/* New run */
+.form {
+  display: grid;
+  gap: var(--s-5);
+  max-width: 38rem;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--s-5);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .formGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.egress {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.egress h3 {
+  font-size: var(--text-md);
+}
+
+.egress ul {
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+}
+
+.egress li {
+  display: grid;
+  gap: 1px;
+}
+
+.egress li span {
+  color: var(--ink-3);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+}
+
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+}
+
+/* Gate A1 plan list: one disclosure per plan, decision buttons at the foot. */
+.gateHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+
+.plans {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-2);
+}
+
+.plan {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sheet);
+}
+
+.planSum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-height: var(--target);
+  padding: var(--s-2) var(--s-5);
+  cursor: pointer;
+  border-radius: var(--r-sheet);
+}
+
+.planSum:hover {
+  background: var(--sheet-hover);
+}
+
+.planTitle {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.planTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.planBody {
+  display: grid;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-5) var(--s-5);
+  border-top: 1px solid var(--line);
+}
+
+.decide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  font-size: var(--text-sm);
+}
+
+/* Report frame and its links */
+.report {
+  display: block;
+  width: 100%;
+  height: min(78vh, 60rem);
+  border: none;
+  border-top: 1px solid var(--line);
+  background: #fff;
+  border-radius: 0 0 var(--r-sheet) var(--r-sheet);
+}
+
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: var(--target);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+
+/* Disclosure marker: flex summaries drop the native one, so draw a chevron that turns when open. */
+.tree summary,
+.planSum {
+  list-style: none;
+}
+
+.tree summary::-webkit-details-marker,
+.planSum::-webkit-details-marker {
+  display: none;
+}
+
+.tree summary::before,
+.planSum::before {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin: 0 0.2rem 0 0.1rem;
+  border-right: 2px solid var(--ink-3);
+  border-bottom: 2px solid var(--ink-3);
+  transform: rotate(-45deg);
+  transition: transform var(--t-state) var(--ease-out);
+}
+
+details[open] > .planSum::before,
+.tree details[open] > summary::before {
+  transform: rotate(45deg);
+}

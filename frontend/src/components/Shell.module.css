@@ -1,0 +1,146 @@
+/* App frame: fixed spruce rail on wide screens, a top bar under 860px. */
+
+.frame {
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.skip {
+  position: absolute;
+  left: var(--s-3);
+  top: -100px;
+  z-index: 10;
+  padding: var(--s-2) var(--s-3);
+  background: var(--sheet);
+  border-radius: var(--r-control);
+}
+
+.skip:focus {
+  top: var(--s-3);
+}
+
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+  padding: var(--s-5) var(--s-3);
+  background: var(--rail);
+  color: var(--rail-ink);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--target);
+  padding: 0 var(--s-2);
+  color: var(--rail-ink);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: var(--text-lg);
+  letter-spacing: -0.01em;
+}
+
+.brand:hover {
+  color: #fff;
+}
+
+.nav {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: var(--target);
+  padding: 0 var(--s-3);
+  border-radius: var(--r-control);
+  color: var(--rail-ink-dim);
+  text-decoration: none;
+  font-weight: 550;
+  transition:
+    background-color var(--t-state) ease,
+    color var(--t-state) ease;
+}
+
+.link:hover {
+  background: var(--rail-raised);
+  color: var(--rail-ink);
+}
+
+.active {
+  background: var(--rail-raised);
+  color: #fff;
+  box-shadow: inset 2px 0 0 var(--accent-line);
+}
+
+.link:focus-visible,
+.brand:focus-visible {
+  box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--accent-line);
+}
+
+.foot {
+  margin-top: auto;
+  padding: 0 var(--s-3);
+  font-size: var(--text-xs);
+  color: var(--rail-ink-dim);
+}
+
+.main {
+  min-width: 0;
+  padding: var(--s-8) clamp(var(--s-4), 3vw, var(--s-10)) var(--s-12);
+  outline: none;
+}
+
+@media (max-width: 860px) {
+  .frame {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .rail {
+    position: sticky;
+    z-index: 5;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--s-2);
+    padding: var(--s-1) var(--s-2);
+  }
+
+  .brand span,
+  .foot {
+    display: none;
+  }
+
+  .nav {
+    display: flex;
+    margin-left: auto;
+  }
+
+  .link span {
+    font-size: var(--text-sm);
+  }
+
+  .main {
+    padding-top: var(--s-5);
+  }
+}
+
+@media (max-width: 420px) {
+  .link {
+    padding: 0 var(--s-2);
+    gap: var(--s-1);
+  }
+
+  /* Words stay, icons go: three labelled links fit beside the mark at 360px. */
+  .link svg {
+    display: none;
+  }
+}

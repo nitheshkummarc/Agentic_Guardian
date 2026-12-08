@@ -1,0 +1,73 @@
+/* Evidence chips that open in place. */
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: contents;
+}
+
+.id {
+  min-height: 32px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-chip);
+  background: var(--sheet);
+  color: var(--accent);
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  position: relative;
+}
+
+.id::after {
+  content: "";
+  position: absolute;
+  inset: -6px -2px;
+}
+
+.id[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.body {
+  flex-basis: 100%;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--sheet-sunk);
+  font-size: var(--text-sm);
+  animation: open 200ms var(--ease-out);
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  align-items: baseline;
+}
+
+.data {
+  margin: var(--s-2) 0 0;
+  max-height: 14rem;
+  overflow: auto;
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}

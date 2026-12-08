@@ -1,0 +1,207 @@
+/* Run line: a track with ringed stations; steps are round, gates are square signal lamps. */
+
+.wrap {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: var(--s-2) 0 var(--s-1);
+}
+
+.line {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(5.75rem, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 69rem;
+}
+
+.station {
+  position: relative;
+  --c: var(--idle);
+  --track: var(--line-strong);
+}
+
+/* Track segment from this station to the next. */
+.station::after {
+  content: "";
+  position: absolute;
+  top: 21px;
+  left: 50%;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  transition: background-color 400ms var(--ease-out);
+}
+
+.station:last-child::after {
+  display: none;
+}
+
+.hit {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: var(--s-1) var(--s-1) var(--s-2);
+  border-radius: var(--r-control);
+  text-align: center;
+  text-decoration: none;
+  color: var(--ink);
+  transition: background-color var(--t-state) ease;
+}
+
+.hit:hover {
+  background: var(--sheet-hover);
+  color: var(--ink);
+}
+
+.node {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 4px 0 6px;
+  border-radius: 50%;
+  border: 3px solid var(--c);
+  background: var(--sheet);
+  transition:
+    background-color 300ms var(--ease-out),
+    border-color 300ms var(--ease-out),
+    transform 300ms var(--ease-out);
+}
+
+.gate .node {
+  border-radius: 6px;
+  width: 24px;
+  height: 30px;
+  margin: 2px 0 4px;
+  background: var(--rail);
+  border-color: var(--rail);
+}
+
+.lamp {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.25);
+  transition: background-color 300ms var(--ease-out);
+}
+
+.name {
+  font-weight: 650;
+  font-size: var(--text-sm);
+  line-height: 1.2;
+}
+
+.note {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.here {
+  background: var(--accent-soft);
+}
+
+.here .name {
+  color: var(--accent);
+}
+
+/* States */
+.ok {
+  --c: var(--accent);
+  --track: var(--accent);
+}
+
+.ok .node {
+  background: var(--accent);
+}
+
+.warn {
+  --c: var(--wait);
+  --track: var(--accent);
+}
+
+.warn .node {
+  background: var(--wait-soft);
+}
+
+.failed {
+  --c: var(--stop);
+}
+
+.failed .node {
+  background: var(--stop);
+}
+
+.running {
+  --c: var(--accent);
+}
+
+.running .node {
+  animation: beacon 1.8s var(--ease-in-out) infinite;
+}
+
+.running .note {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.open {
+  --c: var(--wait);
+}
+
+.open .note {
+  color: var(--wait);
+  font-weight: 600;
+}
+
+.open .lamp {
+  animation: lamp 1.8s var(--ease-in-out) infinite;
+}
+
+.cleared {
+  --c: var(--go);
+  --track: var(--accent);
+}
+
+.blocked,
+.skipped {
+  --c: var(--idle);
+}
+
+.off .node,
+.skipped .node {
+  border-style: dashed;
+}
+
+.gate.off .lamp {
+  background: transparent;
+}
+
+@keyframes beacon {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+
+@keyframes lamp {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .running .node,
+  .open .lamp {
+    animation: none;
+  }
+}

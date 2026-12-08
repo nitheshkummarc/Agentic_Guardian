@@ -1,0 +1,408 @@
+/* Primitives: buttons, fields, status marks, severity badges, sheets, tables, hashes, view states. */
+
+/* Buttons: square-shouldered, 44px targets, press feedback. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: var(--target);
+  padding: 0 var(--s-4);
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  font-weight: 600;
+  font-size: var(--text-md);
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform var(--t-press) var(--ease-out),
+    background-color var(--t-state) ease,
+    border-color var(--t-state) ease,
+    color var(--t-state) ease;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-1);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
+}
+
+.secondary {
+  background: var(--sheet);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--sheet-hover);
+  color: var(--ink);
+}
+
+.quiet {
+  background: transparent;
+  color: var(--accent);
+  padding: 0 var(--s-2);
+}
+
+.quiet:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.danger {
+  background: var(--sheet);
+  border-color: var(--stop);
+  color: var(--stop);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--stop-soft);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 700ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Fields */
+.field {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.label {
+  font-weight: 600;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.hint {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.input {
+  min-height: var(--target);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--sheet);
+  color: var(--ink);
+  transition: border-color var(--t-state) ease;
+  width: 100%;
+}
+
+.input:hover {
+  border-color: var(--ink-3);
+}
+
+.input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--stop);
+}
+
+/* Status marks: icon plus word, never colour alone. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mark svg {
+  flex: none;
+}
+
+.ok {
+  color: var(--go);
+}
+
+.warn {
+  color: var(--wait);
+}
+
+.failed {
+  color: var(--stop);
+}
+
+.idle {
+  color: var(--ink-3);
+}
+
+.running {
+  color: var(--accent);
+}
+
+.pulse {
+  width: 9px;
+  height: 9px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse 1.6s var(--ease-in-out) infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+/* Severity and band badges */
+.sev {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.12em 0.5em;
+  border-radius: var(--r-chip);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.sev::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.critical {
+  color: var(--sev-critical);
+  background: var(--sev-critical-bg);
+}
+
+.high {
+  color: var(--sev-high);
+  background: var(--sev-high-bg);
+}
+
+.medium {
+  color: var(--sev-medium);
+  background: var(--sev-medium-bg);
+}
+
+.low {
+  color: var(--sev-low);
+  background: var(--sev-low-bg);
+}
+
+.info,
+.unknown {
+  color: var(--sev-info);
+  background: var(--sev-info-bg);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.1em 0.45em;
+  border: 1px solid var(--line);
+  border-radius: var(--r-chip);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+  background: var(--sheet-sunk);
+  white-space: nowrap;
+}
+
+/* Sheets: the grouping surface. */
+.sheet {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--shadow-1);
+  min-width: 0;
+}
+
+.sheetHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  padding: var(--s-4) var(--s-5) var(--s-3);
+}
+
+.sheetHead h2,
+.sheetHead h3 {
+  font-size: var(--text-lg);
+}
+
+.sheetBody {
+  padding: 0 var(--s-5) var(--s-5);
+}
+
+.sheetFlush {
+  padding: 0 0 var(--s-2);
+}
+
+/* Tables */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table th {
+  text-align: left;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--sheet);
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  font-size: var(--text-sm);
+}
+
+.table tr:last-child td {
+  border-bottom: none;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: var(--s-5);
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: var(--s-5);
+}
+
+.rowLink {
+  cursor: pointer;
+  transition: background-color var(--t-state) ease;
+}
+
+.rowLink:hover {
+  background: var(--sheet-hover);
+}
+
+.right {
+  text-align: right !important;
+}
+
+/* Hashes */
+.hash {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-family: var(--font-data);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.copy {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--r-chip);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  position: relative;
+}
+
+.copy::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.copy:hover {
+  background: var(--sheet-hover);
+  color: var(--ink);
+}
+
+/* View states */
+.state {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-2);
+  padding: var(--s-6) var(--s-5);
+  color: var(--ink-2);
+}
+
+.state h3 {
+  color: var(--ink);
+}
+
+.stateError {
+  border-left: 1px solid var(--stop);
+}
+
+.skeleton {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-5);
+}
+
+.bone {
+  height: 12px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--sheet-sunk), var(--sheet-hover), var(--sheet-sunk));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.notes {
+  margin: 0;
+  padding-left: var(--s-5);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.notes li + li {
+  margin-top: var(--s-1);
+}
