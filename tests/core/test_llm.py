@@ -217,7 +217,7 @@ def test_rate_limit_without_retry_after_backs_off(monkeypatch: pytest.MonkeyPatc
     ],
 )
 def test_tool_use_failed_is_retried_once(code: str, failures: int, requests: int, ok: bool) -> None:
-    """A 400 for unparsable model output gets one more try; others none; errors name only the code (B-048)."""
+    """A 400 for unparsable model output: one retry, then OutputRejected; others none; code only (B-048)."""
     seen: list[httpx.Request] = []
     failed = {"error": {"code": code, "message": f"echo {FAKE_KEY}", "failed_generation": "x"}}
     answer = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
@@ -234,6 +234,8 @@ def test_tool_use_failed_is_retried_once(code: str, failures: int, requests: int
         with pytest.raises(llm.LlmError, match=f"HTTP 400 {code}") as e:
             client.chat(CHAT, [], max_tokens=5, temperature=0, timeout_s=5)
         assert "echo" not in str(e.value) and FAKE_KEY not in str(e.value)
+        # B-076: the harness retries without tools only on a rejected output
+        assert isinstance(e.value, llm.OutputRejected) == (code in llm.OUTPUT_RETRY_CODES)
     assert len(seen) == requests
 
 

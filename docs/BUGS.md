@@ -99,6 +99,7 @@ IDs are `B-001`, `B-002`, ... in order found. Newest at the bottom. Entries are 
 | B-073 | fixed | 6 | more agents | s8 number check joined the text of a key shown twice ("3" + "3" read as 33) |
 | B-074 | fixed | 6 | more agents | BUGS.md held a raw carriage return inside a path, so git stored it as binary-like text with CRLF |
 | B-075 | fixed | 6 | more agents | Five new-agent tests passed with the code they cover broken |
+| B-076 | fixed | 6 | more agents | Groq 400 `tool_use_failed` twice on the answer turn: 5 of 12 Package Inspector hold-out runs, PH04 3 of 3 |
 
 ## Entries
 
@@ -1021,3 +1022,15 @@ Also found in this module, not a code bug: the first break-to-prove of the build
 - Why this fix: each test now holds the one input that only the guarded condition excludes.
 - Regression test: the same tests; `.cache/mutations-agents-retry.json` and `-retry2.json`: 5 of 5 caught.
 - Prevention: a filter test includes an input every other condition lets through.
+
+## B-076: Groq 400 `tool_use_failed` twice on the answer turn: 5 of 12 Package Inspector hold-out runs, PH04 3 of 3
+
+- Status: fixed (2026-12-08)
+- Found: 2026-12-08, phase 6, module more agents
+- Found by: live hold-out eval (`eval-20261208T052830Z.json`, groq `openai/gpt-oss-120b`)
+- Symptom: PH01-0, PH02-1, PH04-0, PH04-1, PH04-2 ended `failed` with "HTTP 400 tool_use_failed for api.groq.com/openai/v1/chat/completions" after B-048's one retry, each on the turn after the model had read the install script (PH04: after `refused: setup.bin is a binary file`), where it should give its JSON answer. Expected: an answer (PH04: `unclear`).
+- Root cause: on a turn that still offers tools, gpt-oss-120b sends its final JSON as a call to a tool named `json`; Groq refuses it ("attempted to call tool 'json' which was not in request.tools"). Confirmed by a scratch probe that kept Groq's 400 bodies for one live PH04 run: both rejected generations were `{"name": "json", "arguments": {"verdict": "unclear", ...}}`, the right answer. Resending the same request (B-048) repeats it. `agents/harness.py` `_run()` offered the tools on every turn but the last, and on the R6 repair turn, so the failure surfaced as `failed`.
+- Fix: `core/llm.py` `Client.chat()` raises `OutputRejected` (an `LlmError`) when an `OUTPUT_RETRY_CODES` 400 survives its retry; `agents/harness.py` `_run()` catches it on a turn with tools and asks once more with the tools withdrawn and `FINAL`, the B-049 last-turn path; a rejection on a tool-free turn stays `failed`. The repair request offers no tools.
+- Why this fix: the harness owns which tools a turn offers, and a turn without tools leaves the model no tool to answer through; it costs one request and counts against `max_turns`. Rejected: reading Groq's `failed_generation` as the answer (B-048: model text in an error path, provider-specific); more same-request retries (the B-048 retry repeated the failure in all 5 failed runs).
+- Regression test: `tests/agents/test_harness.py::test_rejected_output_is_asked_again_without_tools`, `::test_groq_tool_use_failed_reaches_the_tool_free_retry` (real client, mock Groq 400), `::test_rejected_output_without_tools_fails`, `::test_one_repair_can_fix_the_answer` (repair offers no tools); `tests/core/test_llm.py::test_tool_use_failed_is_retried_once` (`OutputRejected` for the output codes only). Break-to-prove: 8 of 8 mutations caught (`results/21-more-agents/raw/mutations-b076.json`). Live: one PH04 run after the fix: two 400s, then the tool-free request answered `unclear`.
+- Prevention: a turn that must answer offers no tools; provider output refusals are a typed error the harness can act on.

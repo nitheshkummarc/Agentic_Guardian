@@ -7,14 +7,16 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 
 from guardian.agents import guards, harness, recorder
 from guardian.agents.harness import Task, run_agent
 from guardian.agents.specs import CHALLENGER, TRIAGE
-from guardian.core import audit, plugins, proc, redact, scanners
-from guardian.core.llm import LlmError, Message, Reply
+from guardian.core import audit, llm, plugins, proc, redact, scanners
+from guardian.core.llm import LlmError, Message, OutputRejected, Reply
 from tests.agents.conftest import (
+    CFG,
     PURL,
     Bench,
     Scripted,
@@ -258,6 +260,7 @@ def test_one_repair_can_fix_the_answer(bench: Bench) -> None:
     """A bad first answer followed by a valid one is accepted."""
     model = script(Reply(text="Sure! Here is my answer."), final(NO))
     assert run_agent(TRIAGE, bench.task(), bench.env(model)).status == "ok"
+    assert model.requests[0].tools and not model.requests[1].tools  # B-076: no tool to answer through
 
 
 def test_fenced_json_is_accepted(bench: Bench) -> None:
@@ -460,6 +463,55 @@ def test_last_turn_withdraws_the_tools_and_asks_for_the_answer(bench: Bench) -> 
     assert res.status == "ok" and res.usage.turns == 3 and res.usage.tool_calls == 2
     assert [bool(r.tools) for r in model.requests] == [True, True, False]
     assert model.requests[-1].messages[-1].content == harness.FINAL
+
+
+def test_rejected_output_is_asked_again_without_tools(bench: Bench) -> None:
+    """An output the provider rejects (answer sent as an unknown tool) gets one tool-free retry (B-076)."""
+
+    def answer(messages: list[Message], n: int) -> Reply:
+        """Search, then answer through a tool the provider rejects; answer in text once tools are gone."""
+        if n == 1:
+            return call("search_repo", text="merge")
+        if model.requests[-1].tools:
+            raise OutputRejected("HTTP 400 tool_use_failed for api.groq.com/openai/v1/chat/completions")
+        return final(ok_claim(last_evidence(messages)))
+
+    model = Scripted(answer)
+    res = run_agent(TRIAGE, bench.task(), bench.env(model))
+    assert res.status == "ok" and res.data and res.data["affected"] == "yes"
+    assert [bool(r.tools) for r in model.requests] == [True, True, False]
+    assert model.requests[-1].messages[-1].content == harness.FINAL
+    assert res.usage.turns == 3
+
+
+def test_groq_tool_use_failed_reaches_the_tool_free_retry(bench: Bench) -> None:
+    """Through the real client: Groq's 400 tool_use_failed twice, then the answer without tools (B-076)."""
+    bodies: list[dict[str, object]] = []
+    rejected = {"error": {"code": "tool_use_failed", "message": "attempted to call tool 'json'"}}
+    answer = {"choices": [{"message": {"content": json.dumps(NO)}, "finish_reason": "stop"}]}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """Reject every request that offers tools; answer the one that does not."""
+        bodies.append(json.loads(request.content))
+        status, doc = (400, rejected) if "tools" in bodies[-1] else (200, answer)
+        return httpx.Response(status, json=doc)
+
+    client = llm.Client("groq", "pinned-model", "test-key-not-real", CFG["http"], httpx.MockTransport(handle))
+    res = run_agent(TRIAGE, bench.task(), bench.env(client))
+    assert res.status == "ok" and ["tools" in b for b in bodies] == [True, True, False]
+
+
+def test_rejected_output_without_tools_fails(bench: Bench) -> None:
+    """A rejection on a tool-free turn is not retried again: failed after two requests (B-076)."""
+
+    def reject(_m: list[Message], _n: int) -> Reply:
+        """Reject every output."""
+        raise OutputRejected("HTTP 400 output_parse_failed for api.groq.com/openai/v1/chat/completions")
+
+    model = Scripted(reject)
+    res = run_agent(TRIAGE, bench.task(), bench.env(model))
+    assert res.status == "failed" and "output_parse_failed" in (res.note or "")
+    assert [bool(r.tools) for r in model.requests] == [True, False]
 
 
 @pytest.mark.parametrize(

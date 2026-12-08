@@ -11,7 +11,7 @@ from guardian.agents import claims, guards, knowledge, recorder, schemas, tools
 from guardian.agents.specs import GENERIC_TOOLS, AgentSpec
 from guardian.core.base import AgentTool, ToolRefused
 from guardian.core.context import Ctx
-from guardian.core.llm import LlmError, Message, Model, Reply, ToolSpec
+from guardian.core.llm import LlmError, Message, Model, OutputRejected, Reply, ToolSpec
 from guardian.core.models import AgentResult, AgentUsage
 from guardian.core.plugins import Registry
 
@@ -148,18 +148,26 @@ def _run(
     ]
     max_tokens, temperature = int(env.agents["max_output_tokens"]), float(env.agents["temperature"])
 
+    rejected = False
     while True:
-        # Last turn or no tool calls left: withdraw the tools and ask for the answer (B-049).
-        final = budget.turns == budget.max_turns - 1 or budget.tool_calls >= budget.max_tool_calls
+        # Last turn, no tool calls left or a rejected output: withdraw the tools, ask for the answer (B-049).
+        final = rejected or budget.turns == budget.max_turns - 1 or budget.tool_calls >= budget.max_tool_calls
         if final and call.messages[-1].content != FINAL:
             call.messages.append(Message("user", FINAL))
-        reply = model.chat(
-            call.messages,
-            [] if final else offered,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            timeout_s=budget.turn(call.messages),
-        )
+        try:
+            reply = model.chat(
+                call.messages,
+                [] if final else offered,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                timeout_s=budget.turn(call.messages),
+            )
+        except OutputRejected:
+            if final:
+                raise
+            # Usually the answer sent as a call to a tool that does not exist (B-076).
+            rejected = True
+            continue
         budget.used(reply)
         _answered(call, reply)
         if not reply.tool_calls:
@@ -183,7 +191,7 @@ def _run(
         try:
             reply = model.chat(
                 call.messages,
-                offered,
+                [],
                 max_tokens=max_tokens,
                 temperature=temperature,
                 timeout_s=budget.turn(call.messages),

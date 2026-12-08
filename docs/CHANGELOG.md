@@ -1,5 +1,13 @@
 # Design changelog
 
+## v3.17 (8 Dec 2026)
+
+Phase 6 hold-out eval finding; no owner decision.
+
+| Area | Change |
+|---|---|
+| Agents | an output the provider rejects after its one retry, on a turn with tools, gets one more request with the tools withdrawn and the final-answer request; the R6 repair request offers no tools (B-076) |
+
 ## v3.16 (7 Dec 2026)
 
 Phase 6 more agents; three owner decisions.

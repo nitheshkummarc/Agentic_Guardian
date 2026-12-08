@@ -798,12 +798,13 @@ Model client: one chat interface, Groq, Gemini and DeepSeek adapters; keys from 
 |---|---|---|
 | `LlmError` | A model request failed, was refused by the HTTP policy, or came back malformed. | done |
 | `NoKey` | The provider's API key is not set: agents are not_run (R11). | done |
+| `OutputRejected` | The provider refused the model's own output (an OUTPUT_RETRY_CODES 400) after the retries. | done |
 | `ToolCall`, `Message`, `ToolSpec`, `Reply` | Provider-neutral tool request, chat message, offered tool and answer (truncated when cut; `answered_by` names the model). | done |
 | `Model` | What the harness calls: the real Client, the replay wrapper or a scripted test model. | done |
 | `Provider`, `PROVIDERS` | Endpoint, key variable and wire format of groq, deepseek and gemini. | done |
 | `read_key(var, env_file) -> str \| None` | Return var from the process environment, else from KEY=VALUE lines in .env, else None. | done |
 | `RATE_LIMIT_RETRIES`, `RATE_LIMIT_WAIT_S` | HTTP 429 is waited out at most 3 times and 90 s in total (B-046). | done |
-| `OUTPUT_RETRY_CODES`, `TOOL_USE_RETRIES` | A 400 for unparsable model output (`tool_use_failed`, `output_parse_failed`) gets one more try (B-048). | done |
+| `OUTPUT_RETRY_CODES`, `TOOL_USE_RETRIES` | A 400 for unparsable model output (`tool_use_failed`, `output_parse_failed`) gets one more try (B-048), then `OutputRejected` (B-076). | done |
 | `Client.chat(messages, tools, *, max_tokens, temperature, timeout_s) -> Reply` | Send one request in the provider's wire format and parse the answer; wait out rate limits. | done |
 | `client(cfg, transport, role) -> Client` | Build the [agents] <role>_provider, <role>_model client (default: provider, model); NoKey: no key. | done |
 | `Fallback(primary, fallback)` | Sends each request to the agent's own model and, if that fails, to the fallback (D70). | done |
@@ -912,7 +913,7 @@ run_agent(spec, task, env): the only way agent work calls a model; enforces R2 t
 | `_answered(call, reply)` | Note which model answered, once per model, in order of first use. | done |
 | `Task` | One agent job: the finding, its inputs (untrusted text included) and the evidence it may cite. | done |
 | `run_agent(spec, task, env) -> AgentResult` | Run one agent on one task; any failure stays in this result (R11) and is recorded and audited. | done |
-| `REPAIR`, `FINAL` | The repair request (R6) and the last-turn request for the answer (B-049). | done |
+| `REPAIR`, `FINAL` | The repair request (R6) and the last-turn request for the answer (B-049, and after a rejected output: B-076). | done |
 | `_run(...)` | Wrap, mask, loop over model turns and tool calls, gate the schema, check claims; fills res. | done |
 | `_tool(...) -> str` | Run one allowed tool, mask its output, store it as evidence; a refusal is reported to the model. | done |
 | `_describe(env, eid) -> str` | Return "kind ref" for an evidence id the task may cite, or "missing". | done |

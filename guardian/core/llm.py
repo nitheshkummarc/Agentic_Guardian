@@ -30,6 +30,10 @@ class NoKey(LlmError):
     """The provider's API key is not set: agents are not_run (R11)."""
 
 
+class OutputRejected(LlmError):
+    """The provider refused the model's own output (an OUTPUT_RETRY_CODES 400) after the retries."""
+
+
 @dataclass(frozen=True)
 class ToolCall:
     """One tool request from the model; args is {} plus "_raw" when the model sent invalid JSON."""
@@ -166,9 +170,11 @@ class Client:
                 )
                 break
             except http.HttpError as e:
-                if e.status == 400 and e.code in OUTPUT_RETRY_CODES and tool_retries < TOOL_USE_RETRIES:
-                    tool_retries += 1
-                    continue
+                if e.status == 400 and e.code in OUTPUT_RETRY_CODES:
+                    if tool_retries < TOOL_USE_RETRIES:
+                        tool_retries += 1
+                        continue
+                    raise OutputRejected(str(e)) from e
                 limited = attempt - tool_retries
                 wait = e.retry_after if e.retry_after is not None else 2.0 ** (limited + 2)
                 if e.status != 429 or limited == RATE_LIMIT_RETRIES or waited + wait > RATE_LIMIT_WAIT_S:
